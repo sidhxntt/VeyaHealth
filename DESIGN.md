@@ -1054,3 +1054,20 @@ VeyaWell is frontend-heavy by design. As of November 2026 it has about 39,800 li
   - moving the shared rules (score, insights) to the server once there's a second platform
 
   Until one of these is planned, new logic goes in the app.
+
+## Website (web/)
+
+The landing site is one page, `web/components/Auge.tsx`: Construct's "Auge" site, made VeyaWell's. Next.js 15, exported static.
+
+- **No waitlist, no form.** Every call to action is "Download for iPhone", which opens `APP_STORE_URL` (`web/app/page.tsx`, a placeholder until launch). The second action is always "See inside", which scrolls to the real screens.
+- **The splash is the hero's ground.** `web/components/DriftSky.tsx` paints the app's Drift night (stars, moon, ridges, water) on a canvas, widened for any screen and drifting slowly. A dawn wash rises with Auge's light; a soft shade on the left keeps the headline clear of the sky. Still under reduced motion.
+- **The page ends on the same night, near dawn** ("Bring your reports. Leave knowing what they mean."), so the site closes where the app opens.
+- **Auge's physics are kept**: the head pitch, the light, the spring timings and the glint are the design's. Its colours and words are the app's: night `#04161D`, white `#F3F7F8`, purple `#A792EF` / `#5E4BB0` for accents and the pills, amber kept only for the glint.
+- **Sections, in order**: hero → the idea (what VeyaWell does, and that ranges are set for India) → You / Scan / A report pills → Inside the app (a shelf of 10 real screens) → What it does → How it works (3 steps, lilac) → Privacy (night band) → Questions → the end.
+- **Honest copy only**: no invented users, ratings, press logos or numbers. Health claims stay plain ("Not a medical device" sits in the footer).
+- **Positioning: "Know what your body needs next."** (over the line "Every metric, read together"; the page closes on "Stop guessing. Know what your body needs next.") Other health apps stop at insights (a chart, a trend, one metric at a time). VeyaWell's two answers lead every section: the **Health Profile**, a cross-metric report of labs, sleep, medicines, steps, heart and symptoms read together, and **Care+**, which turns that report into what to do next (a habit, a test to repeat, a question for the doctor). The hero, card, pills, "What it does", the steps, the first FAQ and the closing all say this. Care+ is never described as diagnosing.
+- **The lockup is the splash's**: VEYAWELL in clay (`ClayWord.tsx`, the app's ScriptOver clay layer for layer, in Archivo at 62% width and 900, the nearest web face to SF Compressed Heavy) and the pixel eyes beside it (`PixelEyes.tsx`, ported from the app with its physics; hold to talk to it).
+- **The hero card shows features, not screenshots**: each slide has its feature drawn in purple squares (metrics linked, the report, a chat), switching with the pixel eyes' stagger.
+- **The night runs 5× the app's pace** on the site (the twinkle and water 2×, so they never jitter).
+- **Type**: Inter Tight and Archivo, self-hosted from @fontsource so the build needs no network.
+- **Share image and icons** (`web/app/opengraph-image.png`, `icon.png`, `apple-icon.png`) come from the app icon and the hero figure.
