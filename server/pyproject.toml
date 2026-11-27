@@ -1,0 +1,51 @@
+[project]
+name = "veyawell-server"
+version = "0.1.0"
+description = "VeyaWell backend: accounts, sync, document reading and Care+"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "asyncpg>=0.30",
+    "alembic>=1.14",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "pyjwt[crypto]>=2.10",
+    "httpx>=0.28",
+    "cryptography>=44",
+    "arq>=0.26",
+    "redis>=5.2",
+    "python-multipart>=0.0.18",
+    "pillow>=11",
+    "pillow-heif>=0.20",
+    "pytesseract>=0.3.13",
+    "pdfplumber>=0.11",
+    "pypdfium2>=4.30",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.8",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "S"]
+ignore = ["S101", "B008", "E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S105", "S106", "ASYNC240"]
+"migrations/*" = ["E501"]

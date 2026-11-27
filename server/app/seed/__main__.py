@@ -1,0 +1,210 @@
+"""`python -m app.seed [--reset]`, `python -m app.seed export` and `python -m app.seed wipe`. See __init__.py."""
+
+import asyncio
+import json
+import re
+import sys
+import uuid
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import get_settings
+from app.db import SessionLocal, engine
+from app.models import Document, DocumentStatus, Identity, Record, User
+from app.models.record import record_seq
+from app.seed import metrics, pages
+from app.services import storage
+
+DATA = Path(__file__).with_name("demo.json")
+# The dates the app writes: "2026-11-15T18:30:00.000Z".
+ISO = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
+# Kinds the seed works out itself rather than reading from demo.json.
+GENERATED = {"metric_day", "metrics"}
+
+
+def _format(moment: datetime) -> str:
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
+
+
+def _parse(text: str) -> datetime:
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def shift(value: Any, days: int) -> Any:
+    """Every date in a payload, `days` later.
+
+    TODO(seed-dst): whole days in UTC. Right for India; around a daylight-saving
+    change elsewhere, times land an hour off."""
+    if isinstance(value, str) and ISO.match(value):
+        return _format(_parse(value) + timedelta(days=days))
+    if isinstance(value, dict):
+        return {key: shift(inner, days) for key, inner in value.items()}
+    if isinstance(value, list):
+        return [shift(inner, days) for inner in value]
+    return value
+
+
+async def _account(session: AsyncSession, email: str, name: str | None) -> User:
+    """The demo user, made the way /v1/auth/dev makes one if it isn't there yet."""
+    found = await session.scalar(select(Identity).where(Identity.provider == "dev", Identity.subject == email))
+    if found is not None:
+        return await session.get_one(User, found.user_id)
+    user = User(email=email, display_name=name)
+    session.add(user)
+    await session.flush()
+    session.add(Identity(user_id=user.id, provider="dev", subject=email, email=email))
+    return user
+
+
+async def _upsert(session: AsyncSession, user_id: uuid.UUID, kind: str, client_id: str, payload: dict | None, *, replace: bool) -> bool:
+    """Writes one record. Without `replace`, one that's already there is left alone."""
+    table = Record.__table__
+    now = datetime.now(UTC)
+    statement = insert(table).values(
+        id=uuid.uuid4(),
+        user_id=user_id,
+        kind=kind,
+        client_id=client_id,
+        client_updated_at=now,
+        deleted=payload is None,
+        payload=payload,
+        created_at=now,
+        updated_at=now,
+    )
+    if replace:
+        statement = statement.on_conflict_do_update(
+            index_elements=[table.c.user_id, table.c.kind, table.c.client_id],
+            set_={
+                "client_updated_at": now,
+                "deleted": payload is None,
+                "payload": statement.excluded.payload,
+                "seq": record_seq.next_value(),
+                "updated_at": now,
+            },
+        )
+    else:
+        statement = statement.on_conflict_do_nothing(index_elements=[table.c.user_id, table.c.kind, table.c.client_id])
+    result = await session.execute(statement.returning(table.c.id))
+    return result.scalar_one_or_none() is not None
+
+
+async def _page(session: AsyncSession, user_id: uuid.UUID, record: dict, patient: str) -> None:
+    """The document's first page, stored like an upload named "<fileID>-0"."""
+    payload = record["payload"]
+    client_id = f"{payload['fileID']}-0"
+    if await session.scalar(select(Document.id).where(Document.user_id == user_id, Document.client_id == client_id)):
+        return
+    data = pages.render(payload["kindID"], payload["extractedText"], patient, _parse(payload["createdAt"]))
+    document_id = uuid.uuid4()
+    key = storage.new_key(user_id, document_id)
+    await storage.save(key, data)
+    lines = payload["extractedText"].split("\n")
+    session.add(
+        Document(
+            id=document_id,
+            user_id=user_id,
+            client_id=client_id,
+            kind="prescription" if payload["kindID"] == "prescription" else "lab_report",
+            status=DocumentStatus.ready,
+            content_type="image/jpeg",
+            size_bytes=len(data),
+            storage_key=key,
+            extracted={"title": payload["title"], "issuer": lines[0] if lines else None, "method": "rules"},
+            pages=1,
+        )
+    )
+
+
+async def _clear(session: AsyncSession, user_id: uuid.UUID) -> int:
+    """Every record becomes a tombstone, so devices that had them drop them on their next pull. Pages go too."""
+    rows = (await session.scalars(select(Record).where(Record.user_id == user_id, Record.deleted.is_(False)))).all()
+    for record in rows:
+        await _upsert(session, user_id, record.kind, record.client_id, None, replace=True)
+    for document in (await session.scalars(select(Document).where(Document.user_id == user_id))).all():
+        await storage.delete(document.storage_key)
+        await session.delete(document)
+    return len(rows)
+
+
+async def seed(reset: bool) -> None:
+    data = json.loads(DATA.read_text())
+    today = datetime.now(UTC).date()
+    days = (today - date.fromisoformat(data["anchor"])).days
+    account = data["account"]
+    async with SessionLocal() as session:
+        user = await _account(session, account["email"], account.get("name"))
+        if reset:
+            await _clear(session, user.id)
+
+        records = [{**record, "payload": shift(record["payload"], days)} for record in data["records"]]
+        added = 0
+        for record in records:
+            added += await _upsert(session, user.id, record["kind"], record["id"], record["payload"], replace=reset)
+
+        patient = next((r["payload"].get("profile.name") for r in records if r["kind"] == "profile"), None) or account.get("name") or ""
+        for record in records:
+            if record["kind"] == "medical_document" and record["payload"].get("pageCount", 0) > 0:
+                await _page(session, user.id, record, patient)
+
+        # Watch numbers: every day in the window, and today's detail.
+        for day in metrics.days_around(today):
+            added += await _upsert(session, user.id, "metric_day", day.isoformat(), metrics.day_values(day), replace=reset)
+        added += await _upsert(session, user.id, "metrics", "today", metrics.TODAY, replace=True)
+        await session.commit()
+    print(f"Seeded {account['email']}: {added} records written ({'reset' if reset else 'missing ones only'}), dates moved {days} days.")
+
+
+async def wipe() -> None:
+    """Empties the demo account but keeps the user. `seed --reset` (`make seed`) brings everything back."""
+    email = json.loads(DATA.read_text())["account"]["email"]
+    async with SessionLocal() as session:
+        identity = await session.scalar(select(Identity).where(Identity.provider == "dev", Identity.subject == email))
+        if identity is None:
+            sys.exit(f"No {email} account.")
+        removed = await _clear(session, identity.user_id)
+        await session.commit()
+    print(f"Wiped {email}: {removed} records removed.")
+
+
+async def export() -> None:
+    """The demo account's records as they are now, dated from today. Watch numbers are left out (the seed makes them)."""
+    data = json.loads(DATA.read_text()) if DATA.exists() else {"account": {"email": "demo@veyawell.app", "name": "Sid"}}
+    email = data["account"]["email"]
+    async with SessionLocal() as session:
+        identity = await session.scalar(select(Identity).where(Identity.provider == "dev", Identity.subject == email))
+        if identity is None:
+            sys.exit(f"No {email} account. Sign in from the app first.")
+        rows = (
+            await session.scalars(
+                select(Record)
+                .where(Record.user_id == identity.user_id, Record.deleted.is_(False), Record.kind.not_in(GENERATED))
+                .order_by(Record.kind, Record.client_id)
+            )
+        ).all()
+    data["anchor"] = datetime.now(UTC).date().isoformat()
+    data["records"] = [{"kind": row.kind, "id": row.client_id, "payload": row.payload} for row in rows]
+    DATA.write_text(json.dumps(data, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
+    print(f"Wrote {len(rows)} records to {DATA}.")
+
+
+async def main() -> None:
+    if not get_settings().is_dev:
+        sys.exit("The demo seed is for development only.")
+    try:
+        if sys.argv[1:2] == ["export"]:
+            await export()
+        elif sys.argv[1:2] == ["wipe"]:
+            await wipe()
+        else:
+            await seed(reset="--reset" in sys.argv[1:])
+    finally:
+        await engine.dispose()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

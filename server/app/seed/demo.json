@@ -1,0 +1,1455 @@
+{
+ "account": {
+  "email": "demo@veyawell.app",
+  "name": "Sid"
+ },
+ "anchor": "2026-11-17",
+ "records": [
+  {
+   "id": "07D3115F-2072-4267-81F4-1ED5A07C1105",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "FC7ADFF5-7ACD-49DD-9093-A8E24DFE4D69",
+    "date": "2026-11-15T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "0AF9EF6D-0B24-4490-A9A4-C8ADDAF7243B",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "F72CCC19-0FF8-4128-AE63-BA4D441B3A57",
+    "date": "2026-10-22T18:30:00.000Z",
+    "kept": false,
+    "restored": false
+   }
+  },
+  {
+   "id": "1876BBE6-6FA4-42C6-845D-37D201FB73B0",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "AFD3EA81-D9EB-4E8D-91B7-A8D0FE178814",
+    "date": "2026-10-15T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "1B187A7C-5DB6-41CE-B482-C4A2739A2FCD",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "A3AF9A83-0C72-4E65-80CF-76DE603DFA4A",
+    "date": "2026-11-13T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "1B9D294F-B5F2-4CBF-8BE8-DB8D7754AFAA",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "F72CCC19-0FF8-4128-AE63-BA4D441B3A57",
+    "date": "2026-10-23T18:30:00.000Z",
+    "kept": false,
+    "restored": false
+   }
+  },
+  {
+   "id": "20B5A97D-3B1A-462C-9C8A-FAAF4E4BCD6E",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "FC7ADFF5-7ACD-49DD-9093-A8E24DFE4D69",
+    "date": "2026-11-08T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "22674EE9-466A-404A-B44B-46DADD4296D0",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "AFD3EA81-D9EB-4E8D-91B7-A8D0FE178814",
+    "date": "2026-10-11T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "25F7A0DF-E69F-4521-B3C2-2B296A00482B",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "F72CCC19-0FF8-4128-AE63-BA4D441B3A57",
+    "date": "2026-10-19T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "268F9F3C-0BF9-43EA-A73E-3DDAAC026F07",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "A3AF9A83-0C72-4E65-80CF-76DE603DFA4A",
+    "date": "2026-11-15T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "2736623A-4841-41F4-9E5A-14BC9C614A26",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "F72CCC19-0FF8-4128-AE63-BA4D441B3A57",
+    "date": "2026-10-18T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "2C112AF9-B0F4-4075-A7F0-5E5F5F91F830",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "AFD3EA81-D9EB-4E8D-91B7-A8D0FE178814",
+    "date": "2026-10-19T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "2D5BCA53-1E87-465A-9D26-7E4F6F673598",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "AFD3EA81-D9EB-4E8D-91B7-A8D0FE178814",
+    "date": "2026-10-18T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "30B67170-74A3-4B89-85AD-FBF3F152141F",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "A3AF9A83-0C72-4E65-80CF-76DE603DFA4A",
+    "date": "2026-11-09T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "33AC302A-2DD1-4235-832E-CC2E4CF29F9F",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "FC7ADFF5-7ACD-49DD-9093-A8E24DFE4D69",
+    "date": "2026-11-09T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "3D2D5AF5-CBEB-4D69-9B2D-50BCF52E42F4",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "AFD3EA81-D9EB-4E8D-91B7-A8D0FE178814",
+    "date": "2026-10-12T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "3F23BA7E-EF16-4ACE-8F95-2F5BAF08E682",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "FC7ADFF5-7ACD-49DD-9093-A8E24DFE4D69",
+    "date": "2026-11-13T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "46908AD1-4D5F-4EF4-852E-7CC3F29D11CD",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "AFD3EA81-D9EB-4E8D-91B7-A8D0FE178814",
+    "date": "2026-10-10T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "5442FB85-F01F-44BF-9F2A-7DF5BD1422AC",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "F72CCC19-0FF8-4128-AE63-BA4D441B3A57",
+    "date": "2026-10-20T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "5E39CD4A-F878-4BBA-BCD8-AE0DCEAD98B0",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "A3AF9A83-0C72-4E65-80CF-76DE603DFA4A",
+    "date": "2026-11-14T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "6A78B13D-F8F3-4A9E-B130-BBC3FC40C7EF",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "A3AF9A83-0C72-4E65-80CF-76DE603DFA4A",
+    "date": "2026-11-08T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "6CEDC077-C203-4741-B1E7-53124BED555E",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "A3AF9A83-0C72-4E65-80CF-76DE603DFA4A",
+    "date": "2026-11-07T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "7168A11D-DBD6-4826-B7E4-12ABEB6F8B57",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "AFD3EA81-D9EB-4E8D-91B7-A8D0FE178814",
+    "date": "2026-10-17T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "7EE06F69-FCF6-412D-907B-6AD36DA06E6E",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "AFD3EA81-D9EB-4E8D-91B7-A8D0FE178814",
+    "date": "2026-10-14T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "8054085C-381C-44DD-BF58-65ACB03A5F19",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "AFD3EA81-D9EB-4E8D-91B7-A8D0FE178814",
+    "date": "2026-10-16T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "81DC6AC4-31DD-45F1-BC49-10EA86E35E1B",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "AFD3EA81-D9EB-4E8D-91B7-A8D0FE178814",
+    "date": "2026-10-08T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "8998C33A-D887-442D-8574-41FD804EF727",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "AFD3EA81-D9EB-4E8D-91B7-A8D0FE178814",
+    "date": "2026-10-20T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "9284B0CD-3F2C-4339-80CF-CE813AD0CA68",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "A3AF9A83-0C72-4E65-80CF-76DE603DFA4A",
+    "date": "2026-11-06T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "9428079C-25DA-40EE-9861-76AA7B2E18F3",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "FC7ADFF5-7ACD-49DD-9093-A8E24DFE4D69",
+    "date": "2026-11-14T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "9786631E-7A6B-4B39-98E2-C59150428BC9",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "AFD3EA81-D9EB-4E8D-91B7-A8D0FE178814",
+    "date": "2026-10-07T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "A2EC85F9-5B56-4CED-B123-6092228CF3A8",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "FC7ADFF5-7ACD-49DD-9093-A8E24DFE4D69",
+    "date": "2026-11-11T18:30:00.000Z",
+    "kept": true,
+    "restored": true
+   }
+  },
+  {
+   "id": "A9835BF7-CFA2-4B7E-BE72-CB433950AFBB",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "AFD3EA81-D9EB-4E8D-91B7-A8D0FE178814",
+    "date": "2026-10-09T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "AECE9C2E-19CB-4768-ABA5-55164B473EE3",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "FC7ADFF5-7ACD-49DD-9093-A8E24DFE4D69",
+    "date": "2026-11-10T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "C8694EA0-E33A-41CF-B46E-692AC049E745",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "A3AF9A83-0C72-4E65-80CF-76DE603DFA4A",
+    "date": "2026-11-11T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "CCBF088D-FBBF-4FB6-B9D5-F6148E43DB50",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "A3AF9A83-0C72-4E65-80CF-76DE603DFA4A",
+    "date": "2026-11-05T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "DC4E5C93-41F0-4104-8AAD-8F82CF960BAD",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "A3AF9A83-0C72-4E65-80CF-76DE603DFA4A",
+    "date": "2026-11-10T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "DDD86C1B-A48E-43E4-93ED-6CCB52DE02CC",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "A3AF9A83-0C72-4E65-80CF-76DE603DFA4A",
+    "date": "2026-11-04T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "E6420E1B-3B78-4617-8B03-FA6F61400037",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "FC7ADFF5-7ACD-49DD-9093-A8E24DFE4D69",
+    "date": "2026-11-12T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "EDE4EBA6-1694-45F9-A390-A637444D05AE",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "AFD3EA81-D9EB-4E8D-91B7-A8D0FE178814",
+    "date": "2026-10-13T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "F64D1A22-B2EC-4FE3-BD94-C58592298DC7",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "F72CCC19-0FF8-4128-AE63-BA4D441B3A57",
+    "date": "2026-10-21T18:30:00.000Z",
+    "kept": false,
+    "restored": false
+   }
+  },
+  {
+   "id": "FBD4CE50-4897-44A8-A4C8-DCA0805DB008",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "F72CCC19-0FF8-4128-AE63-BA4D441B3A57",
+    "date": "2026-10-17T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "FEC7FE64-868D-4B52-AAED-DF77985D4532",
+   "kind": "challenge_log",
+   "payload": {
+    "challenge": "A3AF9A83-0C72-4E65-80CF-76DE603DFA4A",
+    "date": "2026-11-12T18:30:00.000Z",
+    "kept": true,
+    "restored": false
+   }
+  },
+  {
+   "id": "03BCA094-9432-4F44-8C35-0CE54C634DE7",
+   "kind": "dose_log",
+   "payload": {
+    "day": "2026-11-16T18:30:00.000Z",
+    "medication": "9D2C51A8-D22E-4A32-841F-5104D989B0F8",
+    "minute": 540,
+    "skipped": false,
+    "takenAt": "2026-11-17T03:38:00.000Z"
+   }
+  },
+  {
+   "id": "0519D2C3-0D4F-4F63-8C75-E225952A4554",
+   "kind": "dose_log",
+   "payload": {
+    "day": "2026-11-13T18:30:00.000Z",
+    "medication": "0AD4701B-1D19-4F23-8743-F66ADBD215CA",
+    "minute": 1200,
+    "skipped": true,
+    "takenAt": null
+   }
+  },
+  {
+   "id": "071D2A43-4459-4D50-B121-F293974248E7",
+   "kind": "dose_log",
+   "payload": {
+    "day": "2026-11-15T18:30:00.000Z",
+    "medication": "0AD4701B-1D19-4F23-8743-F66ADBD215CA",
+    "minute": 1200,
+    "skipped": false,
+    "takenAt": "2026-11-16T14:38:00.000Z"
+   }
+  },
+  {
+   "id": "1D4CB4F1-DA5D-46AF-9C0E-0F2D39667BD2",
+   "kind": "dose_log",
+   "payload": {
+    "day": "2026-11-15T18:30:00.000Z",
+    "medication": "B8EFAED1-A806-4FCB-9D57-D554F1F343E7",
+    "minute": 480,
+    "skipped": false,
+    "takenAt": "2026-11-16T02:38:00.000Z"
+   }
+  },
+  {
+   "id": "1EFECCA1-683C-46B7-A00F-0CC8F95D3518",
+   "kind": "dose_log",
+   "payload": {
+    "day": "2026-11-15T18:30:00.000Z",
+    "medication": "9D2C51A8-D22E-4A32-841F-5104D989B0F8",
+    "minute": 540,
+    "skipped": false,
+    "takenAt": "2026-11-16T03:38:00.000Z"
+   }
+  },
+  {
+   "id": "25B09871-30D0-434A-BAE2-15612FE09E15",
+   "kind": "dose_log",
+   "payload": {
+    "day": "2026-11-14T18:30:00.000Z",
+    "medication": "B8EFAED1-A806-4FCB-9D57-D554F1F343E7",
+    "minute": 1200,
+    "skipped": false,
+    "takenAt": "2026-11-15T14:38:00.000Z"
+   }
+  },
+  {
+   "id": "3C192D8E-2BE7-4158-BAFA-3E23832AC813",
+   "kind": "dose_log",
+   "payload": {
+    "day": "2026-11-14T18:30:00.000Z",
+    "medication": "9D2C51A8-D22E-4A32-841F-5104D989B0F8",
+    "minute": 540,
+    "skipped": false,
+    "takenAt": "2026-11-15T03:38:00.000Z"
+   }
+  },
+  {
+   "id": "4048BEBE-9201-420C-A794-5DA3733FB52D",
+   "kind": "dose_log",
+   "payload": {
+    "day": "2026-11-11T18:30:00.000Z",
+    "medication": "0AD4701B-1D19-4F23-8743-F66ADBD215CA",
+    "minute": 1200,
+    "skipped": false,
+    "takenAt": "2026-11-12T14:38:00.000Z"
+   }
+  },
+  {
+   "id": "4A602C27-5415-41A8-8EF9-146B5C97CE43",
+   "kind": "dose_log",
+   "payload": {
+    "day": "2026-11-11T18:30:00.000Z",
+    "medication": "9D2C51A8-D22E-4A32-841F-5104D989B0F8",
+    "minute": 540,
+    "skipped": false,
+    "takenAt": "2026-11-12T03:38:00.000Z"
+   }
+  },
+  {
+   "id": "582FCEFD-0E33-4086-A350-A610391E4791",
+   "kind": "dose_log",
+   "payload": {
+    "day": "2026-11-12T18:30:00.000Z",
+    "medication": "9D2C51A8-D22E-4A32-841F-5104D989B0F8",
+    "minute": 540,
+    "skipped": false,
+    "takenAt": "2026-11-13T03:38:00.000Z"
+   }
+  },
+  {
+   "id": "5A9AA833-0BDF-4AB2-AF08-59E140D88114",
+   "kind": "dose_log",
+   "payload": {
+    "day": "2026-11-14T18:30:00.000Z",
+    "medication": "0AD4701B-1D19-4F23-8743-F66ADBD215CA",
+    "minute": 1200,
+    "skipped": false,
+    "takenAt": "2026-11-15T14:38:00.000Z"
+   }
+  },
+  {
+   "id": "644BEA7F-14DC-47C8-9441-3AAF894EB2DC",
+   "kind": "dose_log",
+   "payload": {
+    "day": "2026-11-10T18:30:00.000Z",
+    "medication": "0AD4701B-1D19-4F23-8743-F66ADBD215CA",
+    "minute": 1200,
+    "skipped": false,
+    "takenAt": "2026-11-11T14:38:00.000Z"
+   }
+  },
+  {
+   "id": "6A3BAEBB-BE3F-468A-8912-F755341A1B52",
+   "kind": "dose_log",
+   "payload": {
+    "day": "2026-11-15T18:30:00.000Z",
+    "medication": "B8EFAED1-A806-4FCB-9D57-D554F1F343E7",
+    "minute": 1200,
+    "skipped": false,
+    "takenAt": "2026-11-16T14:38:00.000Z"
+   }
+  },
+  {
+   "id": "8BDFD7BF-5E44-4408-B97B-6563A8FC0905",
+   "kind": "dose_log",
+   "payload": {
+    "day": "2026-11-13T18:30:00.000Z",
+    "medication": "9D2C51A8-D22E-4A32-841F-5104D989B0F8",
+    "minute": 540,
+    "skipped": true,
+    "takenAt": null
+   }
+  },
+  {
+   "id": "8C49AABF-291E-43CE-A8C7-BB305E6D8750",
+   "kind": "dose_log",
+   "payload": {
+    "day": "2026-11-12T18:30:00.000Z",
+    "medication": "0AD4701B-1D19-4F23-8743-F66ADBD215CA",
+    "minute": 1200,
+    "skipped": false,
+    "takenAt": "2026-11-13T14:38:00.000Z"
+   }
+  },
+  {
+   "id": "900C4EC3-854D-4830-AA57-0632CE79CC7E",
+   "kind": "dose_log",
+   "payload": {
+    "day": "2026-11-14T18:30:00.000Z",
+    "medication": "B8EFAED1-A806-4FCB-9D57-D554F1F343E7",
+    "minute": 840,
+    "skipped": false,
+    "takenAt": "2026-11-15T08:38:00.000Z"
+   }
+  },
+  {
+   "id": "9393963E-8756-44CE-A65E-ECB9F1E3528A",
+   "kind": "dose_log",
+   "payload": {
+    "day": "2026-11-14T18:30:00.000Z",
+    "medication": "B8EFAED1-A806-4FCB-9D57-D554F1F343E7",
+    "minute": 480,
+    "skipped": false,
+    "takenAt": "2026-11-15T02:38:00.000Z"
+   }
+  },
+  {
+   "id": "D32DF653-B1F6-4EB3-9839-EF29893EBA07",
+   "kind": "dose_log",
+   "payload": {
+    "day": "2026-11-15T18:30:00.000Z",
+    "medication": "B8EFAED1-A806-4FCB-9D57-D554F1F343E7",
+    "minute": 840,
+    "skipped": false,
+    "takenAt": "2026-11-16T08:38:00.000Z"
+   }
+  },
+  {
+   "id": "E5BBB2C5-6C23-4BFD-AB6B-CCFAA199931A",
+   "kind": "dose_log",
+   "payload": {
+    "day": "2026-11-16T18:30:00.000Z",
+    "medication": "B8EFAED1-A806-4FCB-9D57-D554F1F343E7",
+    "minute": 480,
+    "skipped": false,
+    "takenAt": "2026-11-17T02:38:00.000Z"
+   }
+  },
+  {
+   "id": "EE451943-BA2E-4F79-9FB0-CE104E494C5A",
+   "kind": "dose_log",
+   "payload": {
+    "day": "2026-11-10T18:30:00.000Z",
+    "medication": "9D2C51A8-D22E-4A32-841F-5104D989B0F8",
+    "minute": 540,
+    "skipped": false,
+    "takenAt": "2026-11-11T03:38:00.000Z"
+   }
+  },
+  {
+   "id": "FECB7D7D-9C4A-49C8-B122-48F52EB00CD3",
+   "kind": "dose_log",
+   "payload": {
+    "day": "2026-11-16T18:30:00.000Z",
+    "medication": "B8EFAED1-A806-4FCB-9D57-D554F1F343E7",
+    "minute": 840,
+    "skipped": false,
+    "takenAt": "2026-11-17T08:38:00.000Z"
+   }
+  },
+  {
+   "id": "017D2063-21C8-436D-90B8-39979E5C1C49",
+   "kind": "medical_document",
+   "payload": {
+    "categoryID": "eyes",
+    "createdAt": "2026-11-06T05:00:00.000Z",
+    "extractedText": "Dr. Meera Iyer · Ophthalmology\nLubricating eye drops\nMedicine  Dose  Duration\nCMC 0.5% eye drops  1 drop, 4× a day  1 month\n20-20-20 rule  Screen breaks  Ongoing",
+    "fileID": "D1966F99-6A0B-4DA1-BE43-5F08C29D5BF6",
+    "isAISummary": true,
+    "isProcessing": false,
+    "itemsJSON": "[{\"name\":\"CMC 0.5% eye drops\",\"dose\":\"1 drop 4× a day\",\"days\":30}]",
+    "kindID": "prescription",
+    "pageCount": 1,
+    "resultsJSON": "[]",
+    "sourceID": "scan",
+    "summary": "Carboxymethylcellulose eye drops, one drop in each eye four times a day for dry eyes, and screen breaks every 20 minutes.",
+    "title": "Lubricating eye drops"
+   }
+  },
+  {
+   "id": "1D256686-CD14-4C15-BA20-2B0AD73AB995",
+   "kind": "medical_document",
+   "payload": {
+    "categoryID": "thyroid",
+    "createdAt": "2026-06-20T05:00:00.000Z",
+    "extractedText": "Metro Diagnostics\nThyroid Profile\nTest  Result  Reference\nTSH  2.4 µIU/mL  0.4–4.0\nFree T4  1.2 ng/dL  0.8–1.8\nFree T3  3.1 pg/mL  2.3–4.2",
+    "fileID": "2DD94013-7864-4483-9F95-4C5B0C1DD4B0",
+    "isAISummary": true,
+    "isProcessing": false,
+    "itemsJSON": "[]",
+    "kindID": "labReport",
+    "pageCount": 1,
+    "resultsJSON": "[{\"value\":2.4,\"test\":\"TSH\",\"high\":4,\"low\":0.4,\"unit\":\"µIU\\/mL\"},{\"value\":1.2,\"test\":\"Free T4\",\"high\":1.8,\"low\":0.8,\"unit\":\"ng\\/dL\"}]",
+    "sourceID": "scan",
+    "summary": "TSH is 2.4 µIU/mL and free T4 is 1.2 ng/dL, both within their normal ranges.",
+    "title": "Thyroid Profile"
+   }
+  },
+  {
+   "id": "296DEBC7-95B3-4C2A-BB53-2F784E146C13",
+   "kind": "medical_document",
+   "payload": {
+    "categoryID": "allergy",
+    "createdAt": "2026-08-31T05:00:00.000Z",
+    "extractedText": "Dr. Meera Iyer · Ophthalmology\nCetirizine 10 mg\nMedicine  Dose  Duration\nCetirizine 10 mg  1 tablet at night  When needed\nLubricating eye drops  1 drop, 4× a day  1 month",
+    "fileID": "CB30E562-99C6-4D7E-9D20-D36F1E257E9A",
+    "isAISummary": true,
+    "isProcessing": false,
+    "itemsJSON": "[{\"days\":30,\"name\":\"Cetirizine 10 mg\",\"dose\":\"1 tablet at night when needed\"},{\"days\":30,\"name\":\"Lubricating eye drops\",\"dose\":\"1 drop 4× a day\"}]",
+    "kindID": "prescription",
+    "pageCount": 1,
+    "resultsJSON": "[]",
+    "sourceID": "scan",
+    "summary": "Cetirizine 10 mg at night when needed for allergies, and lubricating eye drops four times a day for dry eyes.",
+    "title": "Cetirizine 10 mg"
+   }
+  },
+  {
+   "id": "408163BF-1519-4465-A7A1-637CD1A95F76",
+   "kind": "medical_document",
+   "payload": {
+    "categoryID": "liver",
+    "createdAt": "2026-10-27T05:00:00.000Z",
+    "extractedText": "City Care Labs\nLiver Function Test\nTest  Result  Reference\nALT (SGPT)  48 U/L  < 40\nAST (SGOT)  32 U/L  < 40\nTotal bilirubin  0.8 mg/dL  0.2–1.2\nAlbumin  4.4 g/dL  3.5–5.0",
+    "fileID": "ED5E4E92-9D13-43B2-AFCD-B28B5E69587E",
+    "isAISummary": true,
+    "isProcessing": false,
+    "itemsJSON": "[]",
+    "kindID": "labReport",
+    "pageCount": 1,
+    "resultsJSON": "[{\"test\":\"ALT\",\"value\":48,\"unit\":\"U\\/L\",\"high\":40},{\"test\":\"AST\",\"value\":32,\"unit\":\"U\\/L\",\"high\":40},{\"test\":\"Bilirubin\",\"value\":0.8,\"unit\":\"mg\\/dL\",\"low\":0.2,\"high\":1.2}]",
+    "sourceID": "scan",
+    "summary": "ALT is slightly high at 48 U/L (normal under 40). AST, bilirubin and albumin are within range.",
+    "title": "Liver Function Test"
+   }
+  },
+  {
+   "id": "4EA51D26-A03C-4575-B9A3-5A78E97124FF",
+   "kind": "medical_document",
+   "payload": {
+    "categoryID": "diabetes",
+    "createdAt": "2026-10-08T05:00:00.000Z",
+    "extractedText": "Dr. Vikram Shah · General Physician\nMetformin 500 mg\nMedicine  Dose  Duration\nMetformin 500 mg  1 tablet with dinner  Ongoing\nVitamin D3 1000 IU  1 capsule with breakfast  3 months",
+    "fileID": "4215BE95-5FE7-4B4E-BEE1-76674ACDEFEC",
+    "isAISummary": true,
+    "isProcessing": false,
+    "itemsJSON": "[{\"name\":\"Metformin 500 mg\",\"dose\":\"1 tablet with dinner\"},{\"days\":90,\"name\":\"Vitamin D3 1000 IU\",\"dose\":\"1 capsule with breakfast\"}]",
+    "kindID": "prescription",
+    "pageCount": 1,
+    "resultsJSON": "[]",
+    "sourceID": "scan",
+    "summary": "Metformin 500 mg once a day with dinner, to help manage blood sugar. Retest HbA1c in 3 months.",
+    "title": "Metformin 500 mg"
+   }
+  },
+  {
+   "id": "61725C03-7651-44E9-A656-25672C185A8A",
+   "kind": "medical_document",
+   "payload": {
+    "categoryID": "heart",
+    "createdAt": "2026-11-13T05:00:00.000Z",
+    "extractedText": "Dr. Vikram Shah · General Physician\nAtorvastatin 20 mg\nMedicine  Dose  Duration\nAtorvastatin 20 mg  1 tablet at night  Ongoing\nLipid profile + LFT  Repeat tests  In 3 months",
+    "fileID": "5EF93A41-F6B3-47BA-B1B0-2524CE3B5FFB",
+    "isAISummary": true,
+    "isProcessing": false,
+    "itemsJSON": "[{\"dose\":\"1 tablet at night\",\"name\":\"Atorvastatin 20 mg\"}]",
+    "kindID": "prescription",
+    "pageCount": 1,
+    "resultsJSON": "[]",
+    "sourceID": "scan",
+    "summary": "LDL is 118 on Atorvastatin 10 mg, better than 134 but still above the 100 target, so the dose goes up to 20 mg at night. Repeat lipid profile and liver tests in 3 months.",
+    "title": "Atorvastatin 20 mg"
+   }
+  },
+  {
+   "id": "67484857-4897-45F2-8506-3CC635FA782F",
+   "kind": "medical_document",
+   "payload": {
+    "categoryID": "heart",
+    "createdAt": "2026-08-14T05:00:00.000Z",
+    "extractedText": "Dr. Vikram Shah · General Physician\nAtorvastatin 10 mg\nMedicine  Dose  Duration\nAtorvastatin 10 mg  1 tablet at night  3 months\nLipid profile  Repeat test  In 3 months",
+    "fileID": "3D89EF79-6618-4AD5-B905-332D928B3253",
+    "isAISummary": true,
+    "isProcessing": false,
+    "itemsJSON": "[{\"dose\":\"1 tablet at night\",\"name\":\"Atorvastatin 10 mg\"}]",
+    "kindID": "prescription",
+    "pageCount": 1,
+    "resultsJSON": "[]",
+    "sourceID": "scan",
+    "summary": "Atorvastatin 10 mg at night to lower LDL cholesterol (134 in August), with a repeat lipid profile in 3 months.",
+    "title": "Atorvastatin 10 mg"
+   }
+  },
+  {
+   "id": "6D084459-EB32-4E9F-8D2E-3548BEB9137C",
+   "kind": "medical_document",
+   "payload": {
+    "categoryID": "bloodPressure",
+    "createdAt": "2026-11-12T05:00:00.000Z",
+    "extractedText": "Dr. Vikram Shah · General Physician\nAmlodipine 5 mg\nMedicine  Dose  Duration\nAmlodipine 5 mg  1 tablet every morning  Ongoing\nBP check  At the clinic  In 4 weeks",
+    "fileID": "2FC24B12-0746-4687-AD61-84B974026B90",
+    "isAISummary": true,
+    "isProcessing": false,
+    "itemsJSON": "[{\"name\":\"Amlodipine 5 mg\",\"dose\":\"1 tablet every morning\"}]",
+    "kindID": "prescription",
+    "pageCount": 1,
+    "resultsJSON": "[]",
+    "sourceID": "scan",
+    "summary": "Amlodipine 5 mg once a day in the morning for blood pressure (148/94 at the clinic). Recheck in 4 weeks.",
+    "title": "Amlodipine 5 mg"
+   }
+  },
+  {
+   "id": "8060A47C-FF11-4CDC-9629-8A91B7794930",
+   "kind": "medical_document",
+   "payload": {
+    "categoryID": "diabetes",
+    "createdAt": "2026-11-09T05:00:00.000Z",
+    "extractedText": "City Care Labs\nHbA1c (Nov)\nTest  Result  Reference\nHbA1c  5.8 %  < 5.7\nFasting glucose  101 mg/dL  70–99",
+    "fileID": "26566B42-87EE-40DE-A698-69E4AC14BA9D",
+    "isAISummary": true,
+    "isProcessing": false,
+    "itemsJSON": "[]",
+    "kindID": "labReport",
+    "pageCount": 1,
+    "resultsJSON": "[{\"value\":5.8,\"high\":5.7,\"test\":\"HbA1c\",\"unit\":\"%\"},{\"value\":101,\"low\":70,\"high\":99,\"test\":\"Fasting glucose\",\"unit\":\"mg\\/dL\"}]",
+    "sourceID": "scan",
+    "summary": "HbA1c is 5.8%, down from 6.1% in September and close to the normal range. Fasting glucose is 101 mg/dL.",
+    "title": "HbA1c (Nov)"
+   }
+  },
+  {
+   "id": "86674747-898F-497D-BF8E-9C379B80B821",
+   "kind": "medical_document",
+   "payload": {
+    "categoryID": "infection",
+    "createdAt": "2026-11-16T05:00:00.000Z",
+    "extractedText": "Dr. Ananya Rao · ENT\nAmoxicillin 500 mg\nMedicine  Dose  Duration\nAmoxicillin 500 mg  1 capsule, 3× a day after food  5 days\nParacetamol 650 mg  1 tablet if fever > 38 °C  As needed\nWarm salt-water gargles  3× a day  5 days",
+    "fileID": "EFFE9C78-8007-4B3E-BFF7-20823E053544",
+    "isAISummary": true,
+    "isProcessing": false,
+    "itemsJSON": "[{\"days\":5,\"name\":\"Amoxicillin 500 mg\",\"dose\":\"1 capsule 3× a day after food\"},{\"days\":5,\"name\":\"Paracetamol 650 mg\",\"dose\":\"If fever goes above 38 °C\"}]",
+    "kindID": "prescription",
+    "pageCount": 1,
+    "resultsJSON": "[]",
+    "sourceID": "scan",
+    "summary": "Amoxicillin 500 mg, one capsule three times a day after food for 5 days, for a throat infection. Paracetamol 650 mg if fever goes above 38 °C.",
+    "title": "Amoxicillin 500 mg"
+   }
+  },
+  {
+   "id": "86ED19DE-D336-4168-932C-D44EE4ADB31C",
+   "kind": "medical_document",
+   "payload": {
+    "categoryID": "bones",
+    "createdAt": "2026-11-09T05:00:00.000Z",
+    "extractedText": "Dr. Kabir Mehta · Orthopaedics\nPhysiotherapy for back\nTreatment  How  Duration\nPhysiotherapy  2 sessions a week  4 weeks\nBack stretches  Every morning  Ongoing\nIbuprofen 400 mg  After food, if needed  Up to 5 days",
+    "fileID": "8775A61F-1894-44A0-90D2-94C1594594B0",
+    "isAISummary": true,
+    "isProcessing": false,
+    "itemsJSON": "[{\"days\":28,\"name\":\"Physiotherapy\",\"dose\":\"2 sessions a week\"},{\"days\":5,\"name\":\"Ibuprofen 400 mg\",\"dose\":\"After food if pain is bad\"}]",
+    "kindID": "prescription",
+    "pageCount": 1,
+    "resultsJSON": "[]",
+    "sourceID": "scan",
+    "summary": "Physiotherapy twice a week for lower back stiffness, with daily stretching. Ibuprofen 400 mg after food if pain is bad, for up to 5 days.",
+    "title": "Physiotherapy for back"
+   }
+  },
+  {
+   "id": "9085DDDF-3D1C-4C0A-A9C0-3AF51BEC8A79",
+   "kind": "medical_document",
+   "payload": {
+    "categoryID": "diabetes",
+    "createdAt": "2026-11-05T05:00:00.000Z",
+    "extractedText": "Dr. Vikram Shah · General Physician\nMetformin 1000 mg\nMedicine  Dose  Duration\nMetformin 1000 mg  1 tablet with dinner  Ongoing\nVitamin D3 1000 IU  1 capsule with breakfast  Ongoing\nHbA1c  Repeat test  In 3 months",
+    "fileID": "ABDF459A-D66E-4D3D-99CC-823AB814406F",
+    "isAISummary": true,
+    "isProcessing": false,
+    "itemsJSON": "[{\"name\":\"Metformin 1000 mg\",\"dose\":\"1 tablet with dinner\"},{\"name\":\"Vitamin D3 1000 IU\",\"dose\":\"1 capsule with breakfast\"}]",
+    "kindID": "prescription",
+    "pageCount": 1,
+    "resultsJSON": "[]",
+    "sourceID": "scan",
+    "summary": "Metformin goes up from 500 mg to 1000 mg with dinner, as home fasting sugars stayed above 100 on the lower dose. Vitamin D3 continues. Repeat HbA1c in 3 months.",
+    "title": "Metformin 1000 mg"
+   }
+  },
+  {
+   "id": "BDF80B81-AE67-4E9C-AE59-8F1B0683086C",
+   "kind": "medical_document",
+   "payload": {
+    "categoryID": "heart",
+    "createdAt": "2026-08-11T05:00:00.000Z",
+    "extractedText": "Metro Diagnostics\nLipid Profile (Aug)\nTest  Result  Reference\nTotal cholesterol  214 mg/dL  < 200\nLDL cholesterol  134 mg/dL  < 100\nHDL cholesterol  47 mg/dL  > 40\nTriglycerides  168 mg/dL  < 150",
+    "fileID": "F156529D-C9B6-45FA-A732-A1A5EDA7516E",
+    "isAISummary": true,
+    "isProcessing": false,
+    "itemsJSON": "[]",
+    "kindID": "labReport",
+    "pageCount": 1,
+    "resultsJSON": "[{\"unit\":\"mg\\/dL\",\"high\":200,\"value\":214,\"test\":\"Total cholesterol\"},{\"unit\":\"mg\\/dL\",\"high\":100,\"value\":134,\"test\":\"LDL cholesterol\"},{\"unit\":\"mg\\/dL\",\"low\":40,\"value\":47,\"test\":\"HDL cholesterol\"},{\"unit\":\"mg\\/dL\",\"high\":150,\"value\":168,\"test\":\"Triglycerides\"}]",
+    "sourceID": "scan",
+    "summary": "LDL cholesterol is high at 134 mg/dL and triglycerides are 168 mg/dL, both above range. HDL is 47.",
+    "title": "Lipid Profile (Aug)"
+   }
+  },
+  {
+   "id": "C5083037-1968-4163-A4FB-D1E3FB1F95AE",
+   "kind": "medical_document",
+   "payload": {
+    "categoryID": "diabetes",
+    "createdAt": "2026-09-08T05:00:00.000Z",
+    "extractedText": "City Care Labs\nHbA1c\nTest  Result  Reference\nHbA1c  6.1 %  < 5.7\nFasting glucose  108 mg/dL  70–99\nEstimated average glucose  128 mg/dL  ",
+    "fileID": "08D6835A-65C1-4C3D-99DE-BCB30AB2D9A6",
+    "isAISummary": true,
+    "isProcessing": false,
+    "itemsJSON": "[]",
+    "kindID": "labReport",
+    "pageCount": 1,
+    "resultsJSON": "[{\"test\":\"HbA1c\",\"value\":6.1,\"unit\":\"%\",\"high\":5.7},{\"test\":\"Fasting glucose\",\"value\":108,\"unit\":\"mg\\/dL\",\"low\":70,\"high\":99}]",
+    "sourceID": "scan",
+    "summary": "HbA1c is 6.1%, in the prediabetes range (5.7–6.4%). Fasting glucose is 108 mg/dL, slightly above the normal range.",
+    "title": "HbA1c"
+   }
+  },
+  {
+   "id": "C8296694-31F1-40CC-8EE0-1FCDFEB9DB8E",
+   "kind": "medical_document",
+   "payload": {
+    "categoryID": "heart",
+    "createdAt": "2026-11-11T05:00:00.000Z",
+    "extractedText": "Metro Diagnostics\nLipid Profile\nTest  Result  Reference\nTotal cholesterol  192 mg/dL  < 200\nLDL cholesterol  118 mg/dL  < 100\nHDL cholesterol  52 mg/dL  > 40\nTriglycerides  140 mg/dL  < 150\nVLDL  28 mg/dL  < 30",
+    "fileID": "1BE1BB7F-CAF0-4D66-B062-10547E9C3375",
+    "isAISummary": true,
+    "isProcessing": false,
+    "itemsJSON": "[]",
+    "kindID": "labReport",
+    "pageCount": 1,
+    "resultsJSON": "[{\"value\":192,\"high\":200,\"test\":\"Total cholesterol\",\"unit\":\"mg\\/dL\"},{\"value\":118,\"high\":100,\"test\":\"LDL cholesterol\",\"unit\":\"mg\\/dL\"},{\"value\":52,\"low\":40,\"test\":\"HDL cholesterol\",\"unit\":\"mg\\/dL\"},{\"value\":140,\"high\":150,\"test\":\"Triglycerides\",\"unit\":\"mg\\/dL\"}]",
+    "sourceID": "scan",
+    "summary": "LDL cholesterol is 118 mg/dL, down from 134 in August. HDL (52) and triglycerides (140) are within range; total cholesterol is 192.",
+    "title": "Lipid Profile"
+   }
+  },
+  {
+   "id": "D38D0EFA-AB03-4B8E-8853-44BDF5588DF7",
+   "kind": "medical_document",
+   "payload": {
+    "categoryID": "vitamins",
+    "createdAt": "2026-07-28T05:00:00.000Z",
+    "extractedText": "City Care Labs\nVitamin D and B12\nTest  Result  Reference\n25-OH Vitamin D  18 ng/mL  30–100\nVitamin B12  412 pg/mL  200–900",
+    "fileID": "7D090EF0-A166-4ED9-9695-CFFD3D3F0718",
+    "isAISummary": true,
+    "isProcessing": false,
+    "itemsJSON": "[]",
+    "kindID": "labReport",
+    "pageCount": 1,
+    "resultsJSON": "[{\"value\":18,\"test\":\"Vitamin D\",\"high\":100,\"low\":30,\"unit\":\"ng\\/mL\"},{\"value\":412,\"test\":\"Vitamin B12\",\"high\":900,\"low\":200,\"unit\":\"pg\\/mL\"}]",
+    "sourceID": "scan",
+    "summary": "Vitamin D is low at 18 ng/mL (normal 30–100). Vitamin B12 is normal at 412 pg/mL.",
+    "title": "Vitamin D and B12"
+   }
+  },
+  {
+   "id": "E9DA5BB1-5F88-4AE9-A617-4A43FF529C38",
+   "kind": "medical_document",
+   "payload": {
+    "categoryID": "bloodCount",
+    "createdAt": "2026-10-14T05:00:00.000Z",
+    "extractedText": "Metro Diagnostics\nComplete Blood Count\nTest  Result  Reference\nHaemoglobin  14.6 g/dL  13.0–17.0\nWhite blood cells  6.8 ×10³/µL  4.0–10.0\nPlatelets  245 ×10³/µL  150–410\nRBC  5.1 ×10⁶/µL  4.5–5.5",
+    "fileID": "96B8E7F6-7C51-48D4-BB50-42E6AF3D72F0",
+    "isAISummary": true,
+    "isProcessing": false,
+    "itemsJSON": "[]",
+    "kindID": "labReport",
+    "pageCount": 1,
+    "resultsJSON": "[{\"test\":\"Haemoglobin\",\"value\":14.6,\"low\":13,\"high\":17,\"unit\":\"g\\/dL\"},{\"test\":\"White blood cells\",\"value\":6.8,\"low\":4,\"high\":10,\"unit\":\"×10³\\/µL\"},{\"test\":\"Platelets\",\"value\":245,\"low\":150,\"high\":410,\"unit\":\"×10³\\/µL\"}]",
+    "sourceID": "scan",
+    "summary": "All values are within their reference ranges. Haemoglobin 14.6 g/dL, white cells 6.8, platelets 245.",
+    "title": "Complete Blood Count"
+   }
+  },
+  {
+   "id": "ED2F3819-EBF6-4363-9C58-11D4E5E7CEB5",
+   "kind": "medical_document",
+   "payload": {
+    "categoryID": "imaging",
+    "createdAt": "2026-05-11T05:00:00.000Z",
+    "extractedText": "Sunrise Imaging\nChest X-ray\nFinding  Result  \nLung fields  Clear  \nHeart size  Normal  \nImpression  Normal study  ",
+    "fileID": "B6458BAD-025B-4953-B784-7055875F6AF4",
+    "isAISummary": true,
+    "isProcessing": false,
+    "itemsJSON": "[]",
+    "kindID": "labReport",
+    "pageCount": 1,
+    "resultsJSON": "[]",
+    "sourceID": "scan",
+    "summary": "Both lungs are clear. Heart size is normal. No abnormality seen.",
+    "title": "Chest X-ray"
+   }
+  },
+  {
+   "id": "EFD4A5BF-A856-4FCF-9E3F-D50DBBDE8553",
+   "kind": "medical_document",
+   "payload": {
+    "categoryID": "kidney",
+    "createdAt": "2026-10-27T05:00:00.000Z",
+    "extractedText": "City Care Labs\nKidney Function Test\nTest  Result  Reference\nCreatinine  0.9 mg/dL  0.7–1.3\nBlood urea  26 mg/dL  15–40\neGFR  104 mL/min  > 90",
+    "fileID": "FAE7C73A-06A4-4FDF-8295-E1DD4601F2D2",
+    "isAISummary": true,
+    "isProcessing": false,
+    "itemsJSON": "[]",
+    "kindID": "labReport",
+    "pageCount": 1,
+    "resultsJSON": "[{\"test\":\"Creatinine\",\"value\":0.9,\"low\":0.7,\"high\":1.3,\"unit\":\"mg\\/dL\"},{\"test\":\"eGFR\",\"value\":104,\"low\":90,\"unit\":\"mL\\/min\"}]",
+    "sourceID": "scan",
+    "summary": "Creatinine (0.9 mg/dL), urea and eGFR (104) are all within their normal ranges.",
+    "title": "Kidney Function Test"
+   }
+  },
+  {
+   "id": "0AD4701B-1D19-4F23-8743-F66ADBD215CA",
+   "kind": "medication",
+   "payload": {
+    "amount": 500,
+    "createdAt": "2026-11-17T11:37:59.977Z",
+    "durationDays": 0,
+    "foodID": "with",
+    "formID": "tablet",
+    "name": "Metformin",
+    "reminderID": "14BD2166-AEAD-4F46-BEC7-41DE53DE566E",
+    "remindersOn": false,
+    "scheduleID": "once",
+    "startDate": "2026-10-07T18:30:00.000Z",
+    "times": [
+     1200
+    ],
+    "unit": "mg",
+    "weekdays": []
+   }
+  },
+  {
+   "id": "42B99CE3-9D11-4BF5-B536-EF757D1D63F1",
+   "kind": "medication",
+   "payload": {
+    "amount": 10,
+    "createdAt": "2026-11-17T11:37:59.987Z",
+    "durationDays": 0,
+    "foodID": "any",
+    "formID": "tablet",
+    "name": "Cetirizine",
+    "reminderID": "0D9024AE-35AE-492E-ABEA-D2A76823362C",
+    "remindersOn": false,
+    "scheduleID": "asNeeded",
+    "startDate": "2026-08-30T18:30:00.000Z",
+    "times": [],
+    "unit": "mg",
+    "weekdays": []
+   }
+  },
+  {
+   "id": "9D2C51A8-D22E-4A32-841F-5104D989B0F8",
+   "kind": "medication",
+   "payload": {
+    "amount": 25,
+    "createdAt": "2026-11-17T11:37:59.987Z",
+    "durationDays": 90,
+    "foodID": "with",
+    "formID": "capsule",
+    "name": "Vitamin D3",
+    "reminderID": "B31B586E-87E8-4AD0-959C-A302C70224F3",
+    "remindersOn": false,
+    "scheduleID": "once",
+    "startDate": "2026-10-07T18:30:00.000Z",
+    "times": [
+     540
+    ],
+    "unit": "mcg",
+    "weekdays": []
+   }
+  },
+  {
+   "id": "B8EFAED1-A806-4FCB-9D57-D554F1F343E7",
+   "kind": "medication",
+   "payload": {
+    "amount": 500,
+    "createdAt": "2026-11-17T11:37:59.987Z",
+    "durationDays": 5,
+    "foodID": "after",
+    "formID": "capsule",
+    "name": "Amoxicillin",
+    "reminderID": "161037C0-F442-4014-871E-205F1C93C346",
+    "remindersOn": false,
+    "scheduleID": "threeTimes",
+    "startDate": "2026-11-14T18:30:00.000Z",
+    "times": [
+     480,
+     840,
+     1200
+    ],
+    "unit": "mg",
+    "weekdays": []
+   }
+  },
+  {
+   "id": "A3AF9A83-0C72-4E65-80CF-76DE603DFA4A",
+   "kind": "personal_challenge",
+   "payload": {
+    "abandoned": false,
+    "approachID": "coldTurkey",
+    "baseline": 10,
+    "bonusDays": 0,
+    "bonusRunStart": null,
+    "createdAt": "2026-11-17T11:37:59.991Z",
+    "customTitle": "",
+    "goalDays": 31,
+    "goalReduction": 0,
+    "kindID": "quitSmoking",
+    "reasons": [
+     "My health",
+     "Save money"
+    ],
+    "reminderID": "19762ECC-3A8F-4C10-8364-E4D7E1E3DBBC",
+    "reminderMinute": -1,
+    "resultSeen": false,
+    "startDate": "2026-11-04T18:30:00.000Z",
+    "streakBonus": 0,
+    "target": 0,
+    "usedRewardIDs": []
+   }
+  },
+  {
+   "id": "AFD3EA81-D9EB-4E8D-91B7-A8D0FE178814",
+   "kind": "personal_challenge",
+   "payload": {
+    "abandoned": false,
+    "approachID": "coldTurkey",
+    "baseline": 4000,
+    "bonusDays": 0,
+    "bonusRunStart": null,
+    "createdAt": "2026-11-17T11:37:59.995Z",
+    "customTitle": "",
+    "goalDays": 14,
+    "goalReduction": 0,
+    "kindID": "dailyMove",
+    "reasons": [
+     "More energy"
+    ],
+    "reminderID": "1E9D1613-B700-4247-B98A-227435042509",
+    "reminderMinute": -1,
+    "resultSeen": true,
+    "startDate": "2026-10-07T18:30:00.000Z",
+    "streakBonus": 0,
+    "target": 8000,
+    "usedRewardIDs": []
+   }
+  },
+  {
+   "id": "F72CCC19-0FF8-4128-AE63-BA4D441B3A57",
+   "kind": "personal_challenge",
+   "payload": {
+    "abandoned": false,
+    "approachID": "coldTurkey",
+    "baseline": 8,
+    "bonusDays": 0,
+    "bonusRunStart": null,
+    "createdAt": "2026-11-17T11:37:59.995Z",
+    "customTitle": "",
+    "goalDays": 7,
+    "goalReduction": 0,
+    "kindID": "quitAlcohol",
+    "reasons": [
+     "My health"
+    ],
+    "reminderID": "A035BE6F-3A21-4023-9146-AFF49E4A7F9B",
+    "reminderMinute": -1,
+    "resultSeen": true,
+    "startDate": "2026-10-17T18:30:00.000Z",
+    "streakBonus": 0,
+    "target": 0,
+    "usedRewardIDs": []
+   }
+  },
+  {
+   "id": "FC7ADFF5-7ACD-49DD-9093-A8E24DFE4D69",
+   "kind": "personal_challenge",
+   "payload": {
+    "abandoned": false,
+    "approachID": "coldTurkey",
+    "baseline": 5,
+    "bonusDays": 0,
+    "bonusRunStart": null,
+    "createdAt": "2026-11-17T11:37:59.994Z",
+    "customTitle": "",
+    "goalDays": 21,
+    "goalReduction": 0,
+    "kindID": "digitalDetox",
+    "reasons": [
+     "Better sleep"
+    ],
+    "reminderID": "A5364008-6A00-4105-8FA3-7505D9009256",
+    "reminderMinute": -1,
+    "resultSeen": false,
+    "startDate": "2026-11-08T18:30:00.000Z",
+    "streakBonus": 0,
+    "target": 2,
+    "usedRewardIDs": [
+     "protect1"
+    ]
+   }
+  },
+  {
+   "id": "00DB4A4A-5987-4376-8549-4CA07F949E99",
+   "kind": "personal_goal",
+   "payload": {
+    "areaID": "cardio",
+    "createdAt": "2026-11-09T06:30:00.000Z",
+    "isFromCare": true,
+    "kindID": "goal",
+    "reason": "",
+    "text": "Keep cardio at 150 minutes or more every week."
+   }
+  },
+  {
+   "id": "052C84EA-0941-4E21-B19A-F88B77628440",
+   "kind": "personal_goal",
+   "payload": {
+    "areaID": "sleep",
+    "createdAt": "2026-11-04T06:30:00.000Z",
+    "isFromCare": false,
+    "kindID": "check",
+    "reason": "",
+    "text": "Alert me if sleep drops below 6 hours for 2 nights in a row."
+   }
+  },
+  {
+   "id": "24589317-66D5-4AA7-A907-56E684D786CD",
+   "kind": "personal_goal",
+   "payload": {
+    "areaID": "restingHeartRate",
+    "createdAt": "2026-11-06T06:30:00.000Z",
+    "isFromCare": false,
+    "kindID": "check",
+    "reason": "",
+    "text": "Alert me if resting heart rate goes above 75 bpm for 3 days in a row."
+   }
+  },
+  {
+   "id": "285913BD-303D-410C-89CD-46B825CA4B30",
+   "kind": "personal_goal",
+   "payload": {
+    "areaID": "medicationTiming",
+    "createdAt": "2026-11-07T06:30:00.000Z",
+    "isFromCare": true,
+    "kindID": "goal",
+    "reason": "",
+    "text": "Take evening doses within 30 minutes of 8:00 PM."
+   }
+  },
+  {
+   "id": "2C7F0791-55EE-4E7C-8C31-328E9B0868E6",
+   "kind": "personal_goal",
+   "payload": {
+    "areaID": "sleep",
+    "createdAt": "2026-11-03T06:30:00.000Z",
+    "isFromCare": true,
+    "kindID": "goal",
+    "reason": "",
+    "text": "Keep sleep at 7 hours or more on 5 nights per week."
+   }
+  },
+  {
+   "id": "91C91EEC-B476-4C7F-A34B-7B71D941366D",
+   "kind": "personal_goal",
+   "payload": {
+    "areaID": "endurance",
+    "createdAt": "2026-11-10T06:30:00.000Z",
+    "isFromCare": false,
+    "kindID": "goal",
+    "reason": "",
+    "text": "Keep daily steps at 8,000 or more on 5 days per week."
+   }
+  },
+  {
+   "id": "A2F6ED9C-33DD-4DFF-ACEB-000606ED8E04",
+   "kind": "personal_goal",
+   "payload": {
+    "areaID": "labs",
+    "createdAt": "2026-11-08T06:30:00.000Z",
+    "isFromCare": false,
+    "kindID": "goal",
+    "reason": "",
+    "text": "Retest LDL cholesterol in 3 months, as agreed with my doctor."
+   }
+  },
+  {
+   "id": "B71A1742-28FC-49D4-9F30-AD3E70E8C4F4",
+   "kind": "personal_goal",
+   "payload": {
+    "areaID": "endurance",
+    "createdAt": "2026-11-11T06:30:00.000Z",
+    "isFromCare": false,
+    "kindID": "check",
+    "reason": "",
+    "text": "Alert me if workouts drop below 3 sessions in any single week."
+   }
+  },
+  {
+   "id": "BC5BA88C-B026-48B1-85BC-2DEDFAD55823",
+   "kind": "personal_goal",
+   "payload": {
+    "areaID": "fatigue",
+    "createdAt": "2026-11-05T06:30:00.000Z",
+    "isFromCare": true,
+    "kindID": "goal",
+    "reason": "",
+    "text": "Keep tired days to 2 or fewer every week."
+   }
+  },
+  {
+   "id": "me",
+   "kind": "profile",
+   "payload": {
+    "profile.gender": "male",
+    "profile.name": "Sid"
+   }
+  },
+  {
+   "id": "me",
+   "kind": "setting",
+   "payload": {
+    "dailyMetrics.watchConnected": true
+   }
+  },
+  {
+   "id": "0A9B153A-903D-4B85-BD5E-D722441692EB",
+   "kind": "symptom_note",
+   "payload": {
+    "careResponse": null,
+    "categoryID": "cold",
+    "createdAt": "2026-11-15T16:00:00.000Z",
+    "fontID": "handwritten",
+    "styleID": 2,
+    "temperature": 37.8,
+    "text": "Sore throat and a blocked nose since this morning. Feels like a cold coming on."
+   }
+  },
+  {
+   "id": "203069EC-C752-410D-9C40-C80EAD297554",
+   "kind": "symptom_note",
+   "payload": {
+    "careResponse": null,
+    "categoryID": "fatigue",
+    "createdAt": "2026-11-12T12:40:00.000Z",
+    "fontID": "marker",
+    "styleID": 6,
+    "temperature": null,
+    "text": "Woke up tired even after 8 hours. Low energy all afternoon."
+   }
+  },
+  {
+   "id": "5FF760CA-EB5C-4C75-BA15-EF7B6491CC05",
+   "kind": "symptom_note",
+   "payload": {
+    "careResponse": null,
+    "categoryID": "ortho",
+    "createdAt": "2026-11-08T15:15:00.000Z",
+    "fontID": "handwritten",
+    "styleID": 4,
+    "temperature": null,
+    "text": "Lower back stiff after the long drive. Better after stretching."
+   }
+  },
+  {
+   "id": "60A6BB31-BF65-44CF-A029-429AF32CF507",
+   "kind": "symptom_note",
+   "payload": {
+    "careResponse": null,
+    "categoryID": "head",
+    "createdAt": "2026-11-01T03:10:00.000Z",
+    "fontID": "typewriter",
+    "styleID": 11,
+    "temperature": 37.2,
+    "text": "Mild headache and sinus pressure behind the eyes."
+   }
+  },
+  {
+   "id": "64D04EF1-2ED3-4A2B-9BAF-2B0E4D37B6B8",
+   "kind": "symptom_note",
+   "payload": {
+    "careResponse": null,
+    "categoryID": "general",
+    "createdAt": "2026-10-28T13:45:00.000Z",
+    "fontID": "handwritten",
+    "styleID": 1,
+    "temperature": null,
+    "text": "Feeling much better today. Slept well and went for a run."
+   }
+  },
+  {
+   "id": "7B8C9105-5F7E-4EFB-B9F8-8CD545B57400",
+   "kind": "symptom_note",
+   "payload": {
+    "careResponse": null,
+    "categoryID": "sleep",
+    "createdAt": "2026-11-10T01:50:00.000Z",
+    "fontID": "serif",
+    "styleID": 10,
+    "temperature": null,
+    "text": "Woke up twice in the night and couldn't get back to sleep."
+   }
+  },
+  {
+   "id": "9F3F0547-536F-49FA-A848-56D7141DD270",
+   "kind": "symptom_note",
+   "payload": {
+    "careResponse": null,
+    "categoryID": "head",
+    "createdAt": "2026-11-14T11:00:00.000Z",
+    "fontID": "handwritten",
+    "styleID": 3,
+    "temperature": null,
+    "text": "Dull headache at the back of my head since the afternoon."
+   }
+  },
+  {
+   "id": "C5828D28-9116-44A9-9068-9BE92F449420",
+   "kind": "symptom_note",
+   "payload": {
+    "careResponse": null,
+    "categoryID": "stomach",
+    "createdAt": "2026-11-03T17:30:00.000Z",
+    "fontID": "marker",
+    "styleID": 12,
+    "temperature": null,
+    "text": "Bloated and a bit of acidity after a late dinner."
+   }
+  },
+  {
+   "id": "E71748B4-E429-4D58-AC7D-565FA99A64FD",
+   "kind": "symptom_note",
+   "payload": {
+    "careResponse": null,
+    "categoryID": "head",
+    "createdAt": "2026-11-16T14:40:00.000Z",
+    "fontID": "marker",
+    "styleID": 7,
+    "temperature": null,
+    "text": "Headache again this evening, and a bit dizzy when I stood up."
+   }
+  },
+  {
+   "id": "FE43692F-2A64-4B75-A4B4-69AD36D11656",
+   "kind": "symptom_note",
+   "payload": {
+    "careResponse": null,
+    "categoryID": "eyes",
+    "createdAt": "2026-11-05T16:35:00.000Z",
+    "fontID": "chalk",
+    "styleID": 9,
+    "temperature": null,
+    "text": "Eyes dry and itchy after a long day at the screen."
+   }
+  }
+ ]
+}

@@ -1,0 +1,94 @@
+# Local development: `make up` (or `docker compose up --build`).
+# API on http://localhost:8000 (docs at /docs), Postgres on localhost:5433.
+
+# Project name in Docker Desktop (otherwise it would be the folder name, "server").
+name: veyawell-server
+
+x-app: &app
+  build:
+    context: .
+    args:
+      UV_EXTRA: "--dev"
+  image: veyawell-server:dev
+  env_file:
+    - path: .env
+      required: false
+  environment: &app-env
+    ENV: development
+    DATABASE_URL: postgresql+asyncpg://veyawell:veyawell@db:5432/veyawell
+    REDIS_URL: redis://redis:6379/0
+    TEST_DATABASE_URL: postgresql+asyncpg://veyawell:veyawell@db:5432/veyawell_test
+    TEST_REDIS_URL: redis://redis:6379/15
+    STORAGE_DIR: /data/storage
+  volumes:
+    - ./app:/app/app
+    - ./migrations:/app/migrations
+    - ./tests:/app/tests
+    - storage:/data/storage
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: veyawell
+      POSTGRES_PASSWORD: veyawell
+      POSTGRES_DB: veyawell
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/init-db.sh:/docker-entrypoint-initdb.d/10-test-db.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U veyawell -d veyawell"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Runs migrations once, then exits; api and worker wait for it.
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+
+  api:
+    <<: *app
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "app"]
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *app
+    command: ["arq", "app.worker.WorkerSettings", "--watch", "app"]
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # `make tools`: browse the database at http://localhost:8080 (server db, user and password veyawell).
+  adminer:
+    image: adminer:latest
+    ports: ["8080:8080"]
+    depends_on: [db]
+    profiles: [tools]
+
+volumes:
+  pgdata:
+  storage:

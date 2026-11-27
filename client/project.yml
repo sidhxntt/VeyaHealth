@@ -1,0 +1,64 @@
+name: VeyaWell
+options:
+  bundleIdPrefix: com.invytt
+  deploymentTarget:
+    iOS: "18.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    # Same team as Invytt and Finance. Automatic signing lets `make phone`
+    # create the provisioning profile on first run.
+    DEVELOPMENT_TEAM: NQ55M2U74M
+    CODE_SIGN_STYLE: Automatic
+packages:
+  Inject:
+    url: https://github.com/krzysztofzablocki/Inject.git
+    from: "1.5.2"
+  Lottie:
+    url: https://github.com/airbnb/lottie-spm.git
+    from: "4.5.0"
+targets:
+  VeyaWell:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/VeyaWell
+    dependencies:
+      - package: Inject
+      - package: Lottie
+    info:
+      path: Sources/VeyaWell/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: VeyaWell
+        UILaunchScreen: {}
+        NSCameraUsageDescription: VeyaWell uses the camera to scan your prescriptions and lab reports.
+        NSFaceIDUsageDescription: VeyaWell uses Face ID to keep your health records private when you turn on the app lock.
+        # Care+ › Hold to speak: your question, heard and turned into text on your iPhone.
+        NSMicrophoneUsageDescription: Care+ listens while you hold to speak, so you can ask your question out loud.
+        NSSpeechRecognitionUsageDescription: Care+ turns what you say into text so it can answer your question.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        # Mind › Sleep sounds keeps the soft music playing with the app closed.
+        UIBackgroundModes:
+          - audio
+        # The backend (see server/README.md): localhost for the simulator; `make phone`
+        # passes the Mac's address on the network. Empty means http://localhost:8000.
+        VeyaWellAPIURL: $(VEYAWELL_API_URL)
+        # The local backend is plain http: allow it on localhost and the LAN only.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: VeyaWell talks to your development server on this network.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.invytt.veyawell
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # xcodegen defaults to the legacy "iPhone Developer" identity, which does
+        # not exist here. The mismatch makes xcodebuild skip signing the bundle on
+        # incremental builds once a framework is embedded, and the simulator then
+        # refuses to launch it. Sign ad-hoc for the simulator; leave device builds alone.
+        "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+      configs:
+        # Lets InjectionIII swap method implementations at runtime. Debug only.
+        debug:
+          OTHER_LDFLAGS: -Xlinker -interposable

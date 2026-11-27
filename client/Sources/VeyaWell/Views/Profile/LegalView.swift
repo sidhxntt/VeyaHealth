@@ -1,0 +1,163 @@
+import Inject
+import SwiftUI
+
+/// The documents behind "About" on the profile: privacy, terms, the medical
+/// disclaimer and help. Draft text for review before release.
+enum LegalDocument: String, Hashable, CaseIterable, Identifiable {
+    case privacy, terms, disclaimer, help
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .privacy: "Privacy Policy"
+        case .terms: "Terms of Service"
+        case .disclaimer: "Medical Disclaimer"
+        case .help: "Help & Support"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .privacy: "hand.raised.fill"
+        case .terms: "doc.text.fill"
+        case .disclaimer: "cross.case.fill"
+        case .help: "questionmark.circle.fill"
+        }
+    }
+
+    var updated: String { "17 November 2026" }
+
+    var summary: String {
+        switch self {
+        case .privacy: "Your health records are kept on your iPhone and in your VeyaWell account, encrypted. Here's what VeyaWell keeps, where, and what you control."
+        case .terms: "The rules for using VeyaWell, in plain words."
+        case .disclaimer: "VeyaWell and Care+ help you keep track. They don't replace your doctor."
+        case .help: "Answers to common questions, and how to reach us."
+        }
+    }
+
+    var sections: [(heading: String, body: String)] {
+        switch self {
+        case .privacy:
+            [
+                ("What we keep", "Your symptom notes, lab reports, prescriptions, medicines and dose logs, goals, challenges and workout plans, and the profile details you enter (name, date of birth, height, weight, blood group)."),
+                ("Where it's kept", "On your iPhone, in VeyaWell's own storage, and on VeyaWell's servers so your account can be restored on a new iPhone. Records and scanned pages are encrypted before they're stored on our servers. The servers can read them, to read your scans and answer Care+ questions; it isn't end-to-end encryption."),
+                ("Care+ and Apple Intelligence", "With Apple Intelligence, Care+ writes answers and suggestions on your iPhone. Without it, your question and a summary of your Health Profile go to VeyaWell's servers, which write the answer with an AI model (Anthropic's Claude). VeyaWell's servers don't keep the conversation. Scans are read the same way when your iPhone can't read them itself. VeyaWell doesn't use your records to train models."),
+                ("Daily Metrics", "When you connect Apple Health or a watch, VeyaWell reads sleep, steps and heart rate with your permission. You can turn this off in Settings at any time."),
+                ("Notifications", "Reminders for medicines and challenges are scheduled on your iPhone. You can turn them off per medicine, or for the whole app in Settings."),
+                ("Your choices", "You can edit or delete any record, and delete all your data from Profile › Delete all my data, here and on our servers. Delete account removes your account and everything in it from our servers. Deleting the app only removes this iPhone's copy."),
+                ("Children", "VeyaWell is meant for adults. It isn't designed for children under 16."),
+                ("Changes", "If this policy changes, we'll show the new version in the app with its date."),
+            ]
+        case .terms:
+            [
+                ("Using VeyaWell", "VeyaWell is a personal health tracker. You're responsible for the information you enter and for keeping your iPhone secure."),
+                ("Not medical care", "VeyaWell, its insights and Care+ give general information. They are not a diagnosis, treatment or medical advice. See the Medical Disclaimer."),
+                ("Your content", "Your records belong to you. You give VeyaWell permission to store and process them on your device and on VeyaWell's servers to provide the app's features."),
+                ("Fair use", "Don't misuse the app, try to break it, or use it for anyone else's records without their permission."),
+                ("Availability", "Features such as Care+ depend on your device and iOS version and may not be available everywhere."),
+                ("Liability", "VeyaWell is provided as is. To the extent the law allows, we aren't liable for decisions made from information in the app."),
+                ("Changes", "We may update these terms. If we do, the new version will be shown in the app with its date."),
+            ]
+        case .disclaimer:
+            [
+                ("Not a doctor", "Care+ answers, health scores, connections, trends and suggested goals are general information based on your records. They can be wrong or incomplete."),
+                ("Medicines", "Never start, stop or change a medicine or dose because of something in VeyaWell. Ask your doctor or pharmacist."),
+                ("Exercise", "Workout plans are general. Check with your doctor before starting a new exercise plan, especially with a health condition, and stop if anything hurts or you feel unwell."),
+                ("Emergencies", "If you have chest pain, trouble breathing, fainting, confusion or any other urgent symptom, call your local emergency number right away."),
+                ("Sample data", "While VeyaWell is in development, some screens show sample data, including sleep, steps and heart rate, until a device is connected."),
+            ]
+        case .help:
+            [
+                ("Adding a report or prescription", "Open Lab Reports or Prescriptions from Home and tap Upload. Scan it, or pick a photo or file. Care+ reads it on your iPhone, or on VeyaWell's servers when your iPhone can't."),
+                ("Asking Care+", "Tap Ask Care+ on My Health, or Ask Care+ on any insight. Care+ answers with your whole Health Profile and shows which records it used."),
+                ("Medicine reminders", "Add a medicine in Medicines Reminder Logging and turn reminders on. Allow notifications when asked."),
+                ("Your workout plan", "Open Personal Workout Plans and tap Build my plan. Use Adjust to change your answers or delete the plan."),
+                ("Deleting data", "Long-press most cards to delete them, or use Profile › Delete all my data to start fresh."),
+                ("Still stuck?", "Tell us what happened from the App Store page, and include your iOS version."),
+            ]
+        }
+    }
+}
+
+/// One of the About documents, readable: an eyebrow with the date, the title, a
+/// short summary, then numbered sections on glass.
+struct LegalView: View {
+    let document: LegalDocument
+
+    @ObserveInjection private var inject
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button { dismiss() } label: {
+                    Image(systemName: "arrow.left")
+                        .font(Typography.button)
+                        .foregroundStyle(Theme.ink)
+                        .frame(width: 44, height: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back")
+                Spacer()
+            }
+            .padding(.horizontal, ScreenLayout.margin)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Eyebrow("Updated \(document.updated)", color: Sky.myHealth.eyebrow)
+                    Text(document.title)
+                        .font(Typography.heading)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.4)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 6)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(document.summary)
+                        .font(Typography.subtext)
+                        .foregroundStyle(Theme.subtle)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 10)
+
+                    VStack(spacing: 10) {
+                        ForEach(Array(document.sections.enumerated()), id: \.offset) { index, section in
+                            HStack(alignment: .top, spacing: 14) {
+                                Text("\(index + 1)")
+                                    .font(Typography.caption)
+                                    .fontWeight(.bold)
+                                    .foregroundStyle(.white)
+                                    .frame(width: 26, height: 26)
+                                    .background(Theme.Card.myHealth, in: Circle())
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(section.heading)
+                                        .font(Typography.button)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Text(section.body)
+                                        .font(Typography.subtext)
+                                        .fontWeight(.medium)
+                                        .foregroundStyle(Theme.subtle)
+                                        .lineSpacing(2)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(16)
+                            .glassCard(radius: 22, shadow: false)
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                    .padding(.top, 20)
+                }
+                .foregroundStyle(Theme.ink)
+                .padding(.horizontal, ScreenLayout.margin)
+                .padding(.bottom, 32)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .skyBackground(.myHealth, entrance: .fade)
+        .toolbar(.hidden, for: .navigationBar)
+        .preferredColorScheme(.light)
+        .enableInjection()
+    }
+}
