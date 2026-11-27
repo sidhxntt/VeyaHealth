@@ -12,3 +12,6 @@ xcuserdata/
 # Local backups and tool state, not part of the project
 backup-*.tar.gz
 .claude/
+
+# Local Netlify folder
+.netlify
