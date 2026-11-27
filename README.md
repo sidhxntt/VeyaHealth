@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="design/AppIcon.svg" width="120" alt="VeyaWell app icon">
+  <img src="client/Sources/VeyaWell/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="120" alt="VeyaWell app icon">
 </p>
 
 <h1 align="center">VeyaWell</h1>
@@ -124,7 +124,6 @@ Pick another simulator with `make run DEVICE="iPhone 17"`, or a specific phone w
 │   │   └── Resources/         assets, Lottie illustrations, Info.plist
 │   └── scripts/               simulator helpers, watch, SVG-to-Lottie conversion
 ├── server/                    FastAPI backend (app/, migrations/, tests/, docker-compose.yml)
-├── design/                    app icon source
 ├── DESIGN.md                  the design system and every screen's rules
 └── Makefile                   every command, run from here
 ```

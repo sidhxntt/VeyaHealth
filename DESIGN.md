@@ -975,17 +975,13 @@ Swept out what the redesigns left behind: nothing on screen changed. **Whole fil
 
 ## App icon
 
-**A heart-shaped cloud over rolling hills.** It's the Daylight splash (blue sky, puffy white clouds, green hills) folded into one mark: the cloud says calm, the heart says health. A small Care+ sparkle sits in the top-right where the sun glows.
+**The splash's look-up man on pale lilac** ("Lilac, flat", chosen from the icon previews canvas). His head and shoulders from the splash's cut-out (`LookUpFigure`), in his amber visor, filling the icon (96% of its width, from 14% down, his shoulders running off the bottom) on the light screens' lilac (`#F6F3FE` → `#E2DAF8`, top to bottom). The photo's orange light on his cheeks, nose and ears is taken out for the icon (neutral skin, the amber kept only inside the lenses).
 
-- **Sky:** `#2563C9` → `#5E9DE7` → `#B3D9F8`, with a soft white sun glow top-right.
-- **Hills:** four layers, light to deep (`#BFE08A` … `#2E6B22`).
-- **Cloud:** a single silhouette, a heart curve plus edge puffs (smaller towards the point, none at the tip so it ends in a soft point). It's shaded top-left white to `#C8D5E8` below, with faint shadows between puffs, highlights on the two lobes, and a 2.5pt blur for a soft edge. A blurred shadow falls on the hills below.
 - **Variants** (`Assets.xcassets/AppIcon.appiconset`, iOS 18 appearances):
-  - `AppIcon.png`: light.
-  - `AppIcon-Dark.png`: night sky `#0B1433` → `#3A4F8E` with a lilac glow, dark-green hills and a moonlit cloud.
-  - `AppIcon-Tinted.png`: grayscale on black, for tinted home screens.
-- All are 1024 × 1024, flattened, with no transparency. iOS applies the rounded mask.
-- The source is `design/AppIcon.svg`. It stays legible at 60pt: the heart silhouette and the sparkle still read.
+  - `AppIcon.png`: light, on the lilac.
+  - `AppIcon-Dark.png`: the same on a deep violet-black (`#262233` → `#121019`).
+  - `AppIcon-Tinted.png`: grayscale on black, the man lifted so the system tint shows his shape.
+- All are 1024 × 1024, flattened, with no transparency; iOS applies the rounded mask. The README shows the light one straight from the icon set; the old heart-cloud source (`design/AppIcon.svg`) and the `design/` folder are gone.
 
 ## Illustrations
 
