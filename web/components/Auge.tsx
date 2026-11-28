@@ -1500,7 +1500,8 @@ const css = `
   .aug-menu{height:8cqi;padding:0 3.2cqi !important;border-radius:1.8cqi;gap:1.8cqi;font-size:2.5cqi}
   .aug-menu span{gap:.9cqi}
   .aug-menu i{width:3.4cqi}
-  .aug-left{left:5cqi;right:5cqi;top:19cqi}
+  /* on a phone the head rises into the words: keep the headline and the buttons in front of it */
+  .aug-left{left:5cqi;right:5cqi;top:19cqi;z-index:4}
   .aug-kicker{font-size:3.5cqi;padding-left:2.2cqi}
   .aug-h{margin-top:5cqi !important;font-size:13.2cqi;line-height:.9}
   .aug-h span{background-size:92cqi 100%}
