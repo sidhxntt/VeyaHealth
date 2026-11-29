@@ -34,6 +34,10 @@ class RecordKind(enum.StrEnum):
     cycle_entry = "cycle_entry"
     mens_log = "mens_log"
     mind_log = "mind_log"
+    # My Fitness: food eaten and weigh-ins.
+    food_entry = "food_entry"
+    weight_entry = "weight_entry"
+    food_recipe = "food_recipe"
     setting = "setting"
     # Watch and Apple Health numbers: one record per date ("2026-11-17": sleep,
     # steps, resting heart rate) and one with today's detail (id "today"). Only the

@@ -39,6 +39,8 @@ struct RulerScale {
     static let centimetres = RulerScale(minor: 1, middle: 5, major: 10, marks: 10, snap: 1, perUnit: 9)
     /// Weight in kilos, to the half kilo.
     static let kilos = RulerScale(minor: 0.5, middle: 5, major: 10, marks: 5, snap: 0.5, perUnit: 18, decimals: 1)
+    /// Calories a day, to the 50 (Diet plans): a tick every 50, longer every 250, a number every 500.
+    static let kilocalories = RulerScale(minor: 50, middle: 250, major: 500, marks: 500, snap: 50, perUnit: 0.2)
 }
 
 @MainActor

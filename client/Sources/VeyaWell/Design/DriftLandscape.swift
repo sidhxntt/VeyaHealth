@@ -164,6 +164,9 @@ final class DriftMotion {
     /// Minutes of the night a second while it drifts.
     static let pace: Double = 3
 
+    /// The whole night, bedtime to sunrise, in minutes (for a sky that mirrors another).
+    static var length: Double { DriftNight.total }
+
     /// How many landscapes are drawing this night (the splash's and onboarding's share one): it only stops
     /// when the last one goes, so one leaving never freezes another.
     @ObservationIgnored private var viewers = 0

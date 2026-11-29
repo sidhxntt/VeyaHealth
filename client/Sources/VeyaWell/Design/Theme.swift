@@ -61,6 +61,8 @@ enum Theme {
         static let prescriptions = DepthTint(base: Card.prescriptions, light: Color(hex: 0xF7C08D))
         static let myHealth = DepthTint(base: Card.myHealth, light: Color(hex: 0xC4B6F6))
         static let medicines = DepthTint(base: Card.medicines, light: Color(hex: 0xD6AE8A))
+        /// Mind tile on My Health: Mind's teal.
+        static let mind = DepthTint(base: MindStyle.accent, light: Color(hex: 0x7CC6B9))
         static let form = DepthTint(base: Goal.form, light: Color(hex: 0xEF8A61))
         /// Goal and medicine cards, in the same order as `Goal.palette`.
         static let palette: [DepthTint] = [prescriptions, metrics, symptoms, myHealth, labs, medicines]

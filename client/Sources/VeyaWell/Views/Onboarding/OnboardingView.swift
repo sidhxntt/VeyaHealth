@@ -623,6 +623,55 @@ struct OnboardingView: View {
                         .padding(.top, 10)
                 }
             }
+
+            fitnessSection
+        }
+    }
+
+    /// My Fitness: off unless turned on here (or later in Profile). With it on, the goal, so the calorie and
+    /// protein targets and the workout plan start from it. See DESIGN.md › My Fitness.
+    @ViewBuilder
+    private var fitnessSection: some View {
+        label("My Fitness", why: "Workouts · Food · Weight")
+        Toggle(isOn: Binding(get: { details.fitnessOn ?? false }, set: { on in
+            details.fitnessOn = on
+            if on, details.fitnessGoal == nil {
+                let focus = details.focus ?? []
+                details.fitnessGoal = focus.contains(.loseWeight) ? .loseFat : focus.contains(.getStronger) ? .buildMuscle : .keepFit
+            }
+        })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Track workouts, food and weight")
+                    .font(Typography.subtext)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Adds My Fitness next to My Health. Turn it on or off any time in Profile.")
+                    .font(Typography.caption)
+                    .foregroundStyle(Self.nightDim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .tint(Theme.good)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .nightGlass(radius: 18)
+        if details.fitnessOn == true {
+            Text("Your fitness goal")
+                .font(Typography.subtext)
+                .fontWeight(.semibold)
+                .padding(.top, 14)
+                .padding(.bottom, 8)
+            VStack(spacing: 8) {
+                ForEach(FitnessGoal.allCases) { goal in
+                    FitnessGoalRow(goal: goal, isOn: details.fitnessGoal == goal, ink: Self.nightInk, dim: Self.nightDim, accent: accent, ground: Color.white.opacity(0.1)) {
+                        details.fitnessGoal = goal
+                    }
+                }
+            }
+            Text("Your calorie and protein targets are worked out from your height, weight, age and activity. You can change them in My Fitness.")
+                .font(Typography.caption)
+                .foregroundStyle(Self.nightDim)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 10)
         }
     }
 

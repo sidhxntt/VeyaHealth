@@ -17,6 +17,9 @@ npm run typecheck
 - `components/DriftSky.tsx` — the app's splash background (Drift: the night sky, moon, stars and ranges), painted on a canvas
   and drifting slowly. It sits under the hero, and is still for people who ask for reduced motion.
 - `public/hero` — the look-up figure and its depth map (the hero's head turns with the pointer).
+- `public/art` — the app's own art for the sources shelf; `public/art/fitness` — My Fitness's diet plates (from the app's
+  `Assets.xcassets/Diet`) and its 3D Lotties (fitness challenges and fitness areas); `public/art/health` — the area and
+  challenge Lotties on And much more's cards. All copied from `client/Sources/VeyaWell/Resources`.
 - `public/screens` — real app screens for the "Inside the app" shelf.
 - `app/icon.png`, `app/apple-icon.png`, `app/opengraph-image.png` — made from the app icon and the hero.
 

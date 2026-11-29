@@ -34,11 +34,12 @@ enum ChallengeKind: String, Codable, CaseIterable, Identifiable {
     /// Lottie file in Resources/Lottie.
     var art: String {
         switch self {
-        case .quitSmoking: "Sword"
-        case .quitAlcohol: "Shield"
-        case .digitalDetox: "Plug"
-        case .dailyMove: "Vitals"
-        case .custom: "Pogo"
+        // Made for these challenges: client/scripts/fitness-art (see DESIGN.md › Illustrations).
+        case .quitSmoking: "QuitSmoking"
+        case .quitAlcohol: "QuitAlcohol"
+        case .digitalDetox: "DigitalDetox"
+        case .dailyMove: "MoveEveryDay"
+        case .custom: "YourOwnChallenge"
         }
     }
 
@@ -558,6 +559,8 @@ struct PresetChallenge: Identifiable, Hashable {
     let reason: String
     let symbol: String
     let days: Int
+    /// Ticked by VeyaWell from the food log (`FitnessChallenges`), not by you.
+    var checksItself = false
     var id: String { title }
 
     @MainActor
@@ -598,6 +601,54 @@ struct PresetChallenge: Identifiable, Hashable {
         ]
     }
 
+    // MARK: My Fitness
+
+    static let logEveryMeal = "Log Every Meal"
+    static let noAddedSugar = "No Added Sugar"
+    static let noFriedFood = "No Fried Food"
+    static let kitchenClosed = "Kitchen Closed After 9"
+
+    /// Fitness challenges for everyone: the chooser's "Fitness" row when it's opened from My Fitness.
+    /// None repeats a Fitness Goal or Check, or the presets above. See DESIGN.md › My Fitness › Challenges.
+    static let fitness: [PresetChallenge] = [
+        PresetChallenge(title: logEveryMeal, reason: "Breakfast, lunch and dinner logged: ticks itself from your food log", symbol: "fork.knife", days: 14, checksItself: true),
+        PresetChallenge(title: noAddedSugar, reason: "No sweets, mithai, sugary drinks or sugar in chai: ticks itself from your food log", symbol: "cube.fill", days: 21, checksItself: true),
+        PresetChallenge(title: noFriedFood, reason: "No samosa, pakora, puri or other fried food: ticks itself from your food log", symbol: "flame", days: 14, checksItself: true),
+        PresetChallenge(title: kitchenClosed, reason: "Nothing eaten from 9 PM: ticks itself from your food log", symbol: "moon.zzz.fill", days: 14, checksItself: true),
+        PresetChallenge(title: "Push-Up Ladder", reason: "One more push-up than yesterday, at home, no equipment", symbol: "figure.strengthtraining.functional", days: 30),
+    ]
+
+    /// Fitness challenges for women: "For women" when the chooser is opened from My Fitness.
     @MainActor
-    static func named(_ title: String) -> PresetChallenge? { (women + men).first { $0.title == title } }
+    static var fitnessWomen: [PresetChallenge] {
+        let person = UserProfile.current
+        guard person.womensHealthEnabled else { return [] }
+        var out = [PresetChallenge(title: "Bone Builder", reason: "10 minutes of skipping, jumping or stairs: impact keeps bones strong, more so from your 30s and around menopause", symbol: "figure.jumprope", days: 30)]
+        if person.stage?.tracksCycle ?? true {
+            out.append(PresetChallenge(title: "Cycle-Smart Training", reason: "The session that suits your phase: harder mid-cycle, gentler on period days", symbol: "circle.dashed", days: 28))
+        }
+        out.append(PresetChallenge(title: "Squat Ladder", reason: "One more squat than yesterday, for hips, knees and pelvic stability", symbol: "figure.cross.training", days: 30))
+        if person.isPostpartum {
+            out.append(PresetChallenge(title: "Postpartum Walk Back", reason: "A gentle walk, building from 10 to 30 minutes over 4 weeks, once your doctor says it's fine", symbol: "figure.walk", days: 28))
+        }
+        return out
+    }
+
+    /// Fitness challenges for men: "For men" when the chooser is opened from My Fitness.
+    @MainActor
+    static var fitnessMen: [PresetChallenge] {
+        guard UserProfile.current.mensHealthEnabled else { return [] }
+        return [
+            PresetChallenge(title: "Pull-Up Progress", reason: "A dead hang or slow negatives each day, building to your first full pull-up", symbol: "figure.climbing", days: 30),
+            PresetChallenge(title: "Back Saver", reason: "10 minutes of hip and lower-back mobility, for desk-job backs", symbol: "figure.flexibility", days: 21),
+            PresetChallenge(title: "Grip and Carry", reason: "2 minutes carrying heavy bags or weights: grip, core and posture", symbol: "figure.strengthtraining.traditional", days: 21),
+        ]
+    }
+
+    /// Every fitness challenge's title, whatever the switches, so running ones are found.
+    static let fitnessTitles: Set<String> = [logEveryMeal, noAddedSugar, noFriedFood, kitchenClosed, "Push-Up Ladder", "Bone Builder",
+                                             "Cycle-Smart Training", "Squat Ladder", "Postpartum Walk Back", "Pull-Up Progress", "Back Saver", "Grip and Carry"]
+
+    @MainActor
+    static func named(_ title: String) -> PresetChallenge? { (women + men + fitness + fitnessWomen + fitnessMen).first { $0.title == title } }
 }

@@ -8,7 +8,8 @@ import Foundation
 /// finished onboarding doesn't ask again, and a new account does.
 ///
 /// Device-only keys stay out: the app lock, scheduled reminder ids,
-/// and the caches the app works out again from the records (`cycle/mens/mind.summary`
+/// Apple Health's switch (`fitness.healthSync`: each iPhone asks for its own permission),
+/// and the caches the app works out again from the records (`cycle/mens/mind/fitness.summary`
 /// and `.version`, `checks.fired`, `careTakes.v1`).
 @MainActor
 enum SyncDefaults {
@@ -19,12 +20,12 @@ enum SyncDefaults {
 
     static var settingKeys: [String] {
         ["onboarding.done", ProfileKeys.watchConnected, NotificationPrefs.earlyKey, NotificationPrefs.morningMinuteKey, NotificationPrefs.soundKey,
-         MoodBoosters.key, "healthCard.finish", "checks.dismissed"] + NotificationPrefs.Kind.allCases.map(\.key)
+         MoodBoosters.key, FoodFavourites.key, DietSettings.key, DietDayState.key, "healthCard.finish", "checks.dismissed"] + NotificationPrefs.Kind.allCases.map(\.key)
     }
 
     /// Worked out again from the records, so they go when the records do.
     static let derivedKeys = [
-        "cycle.summary", "cycle.version", "mens.summary", "mens.version", "mind.summary", "mind.version",
+        "cycle.summary", "cycle.version", "mens.summary", "mens.version", "mind.summary", "mind.version", "fitness.summary", "fitness.version",
         "checks.fired", "careTakes.v1",
     ]
 

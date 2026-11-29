@@ -107,7 +107,7 @@ enum GoalSetupMode: Hashable {
     case manual
 }
 
-/// Which set of goals: Personal Goals and Checks, or Personal Workout Plans.
+/// Which set of goals: Personal Goals and Checks (My Health), or Fitness Goals and Checks (My Fitness).
 /// Both use the same guided setup and list.
 enum GoalProgram: String, Hashable, CaseIterable {
     case health, workout
@@ -120,9 +120,9 @@ enum GoalProgram: String, Hashable, CaseIterable {
         }
     }
 
-    var introTitle: String { self == .health ? "Set Personal\nGoals and\nChecks" : "Set Personal\nWorkout\nPlans" }
-    /// For labels: "Add goals and checks", "Add workout plans".
-    var name: String { self == .health ? "goals and checks" : "workout plans" }
+    var introTitle: String { self == .health ? "Set Personal\nGoals and\nChecks" : "Set Fitness\nGoals and\nChecks" }
+    /// For labels: "Add goals and checks", "Add fitness goals and checks".
+    var name: String { self == .health ? "goals and checks" : "fitness goals and checks" }
 }
 
 // MARK: - Areas

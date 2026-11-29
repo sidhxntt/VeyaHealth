@@ -32,6 +32,8 @@ class LLM(Protocol):
 
     def stream(self, system: str, messages: list[Message], max_tokens: int = 800) -> AsyncIterator[str]: ...
 
+    async def see(self, system: str, prompt: str, image_b64: str, media_type: str, max_tokens: int = 900) -> str: ...
+
 
 class AnthropicLLM:
     name = "anthropic"
@@ -53,6 +55,29 @@ class AnthropicLLM:
     async def complete(self, system: str, messages: list[Message], max_tokens: int = 800) -> str:
         async with httpx.AsyncClient(timeout=self._timeout) as client:
             response = await client.post(API_URL, headers=self._headers, json=self._body(system, messages, max_tokens, False))
+        if response.status_code != 200:
+            raise LLMError(f"Model request failed ({response.status_code})")
+        data = response.json()
+        return "".join(block.get("text", "") for block in data.get("content", []) if block.get("type") == "text").strip()
+
+    async def see(self, system: str, prompt: str, image_b64: str, media_type: str, max_tokens: int = 900) -> str:
+        """One question about one picture (a meal photo)."""
+        body = {
+            "model": self._model,
+            "max_tokens": max_tokens,
+            "system": system,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": image_b64}},
+                        {"type": "text", "text": prompt},
+                    ],
+                }
+            ],
+        }
+        async with httpx.AsyncClient(timeout=self._timeout) as client:
+            response = await client.post(API_URL, headers=self._headers, json=body)
         if response.status_code != 200:
             raise LLMError(f"Model request failed ({response.status_code})")
         data = response.json()
@@ -91,6 +116,10 @@ class OfflineLLM:
             f'written for you. About "{question[:120]}": keep an eye on how it changes, look after sleep, water and '
             "movement, and talk to your doctor if it's severe, getting worse or worrying you."
         )
+
+    async def see(self, system: str, prompt: str, image_b64: str, media_type: str, max_tokens: int = 900) -> str:
+        # No eyes offline: nothing found, so the app asks the person to search instead.
+        return "{}"
 
     async def stream(self, system: str, messages: list[Message], max_tokens: int = 800) -> AsyncIterator[str]:
         text = await self.complete(system, messages, max_tokens)

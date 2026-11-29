@@ -7,6 +7,6 @@ struct VeyaWellApp: App {
         WindowGroup {
             ContentView()
         }
-        .modelContainer(for: [SymptomNote.self, MedicalDocument.self, PersonalGoal.self, Medication.self, DoseLog.self, PersonalChallenge.self, ChallengeLog.self, WorkoutPlan.self, WorkoutLog.self, GoalLog.self, ScoreSnapshot.self, CycleEntry.self, MensLog.self, MindLog.self])
+        .modelContainer(for: [SymptomNote.self, MedicalDocument.self, PersonalGoal.self, Medication.self, DoseLog.self, PersonalChallenge.self, ChallengeLog.self, WorkoutPlan.self, WorkoutLog.self, GoalLog.self, ScoreSnapshot.self, CycleEntry.self, MensLog.self, MindLog.self, FoodEntry.self, WeightEntry.self, FoodRecipe.self])
     }
 }

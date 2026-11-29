@@ -29,6 +29,9 @@ struct HomeView: View {
     @Environment(\.openMind) private var openMind
     /// The My Health card's own night (Drift), drifting by itself.
     @State private var cardNight = DriftMotion()
+    /// My Fitness's sky in the stack: the mirror of My Health's, deep night while My Health's is near
+    /// sunrise and the other way round, held there as My Health's drifts.
+    @State private var fitnessSky = DriftMotion()
     @Environment(\.openProfile) private var openProfile
     @Environment(\.openCare) private var openCare
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -42,6 +45,9 @@ struct HomeView: View {
     @Query private var goalLogs: [GoalLog]
     @Query private var workoutLogs: [WorkoutLog]
     @Query private var challengeLogs: [ChallengeLog]
+    @Query(sort: \FoodEntry.day) private var foods: [FoodEntry]
+    /// Which side My Health opens on (`MyHealthView`'s switch), set by the card that was tapped.
+    @AppStorage("myHealth.mode") private var healthMode = "health"
     @State private var appeared = false
     private let profileWatch = ProfileWatch()
     @State private var updatedAt = Date.now
@@ -121,10 +127,10 @@ struct HomeView: View {
                 IconPlateRow(items: [.you(score: Int((score * 100).rounded())) { openProfile() }])
             }
 
-            // My Health on its own, full width. (The Today tile was removed: the Today band under the
-            // shortcuts says the same and opens the day's cards; Today at a glance is linked from there.)
-            myHealthTile(score: Int((score * 100).rounded()))
-                .fixedSize(horizontal: false, vertical: true)
+            // My Health on its own, full width; with My Fitness on, My Health and My Fitness as a stack of
+            // cards (`PeekDeck`, as Lab Reports and Prescriptions). (The Today tile was removed: the Today band
+            // under the shortcuts says the same and opens the day's cards; Today at a glance is linked from there.)
+            heroCards(score: Int((score * 100).rounded()))
 
             // The shortcuts as Construct's pebble pills, piled on the Today band right under them: no gap,
             // their lowest edges reaching down to the band's words, as if it holds them up.
@@ -149,11 +155,59 @@ struct HomeView: View {
         }
     }
 
+    enum HeroCard: String, CaseIterable, Identifiable {
+        case health, fitness
+        var id: String { rawValue }
+    }
+
+    /// My Health alone, or with My Fitness on, the two as a stack: swipe the front card sideways for the
+    /// other, tap to open My Health on that side. See DESIGN.md › My Fitness.
+    @ViewBuilder
+    private func heroCards(score: Int) -> some View {
+        if UserProfile.current.fitnessEnabled {
+            PeekDeck(
+                items: HeroCard.allCases,
+                onOpen: { card in
+                    healthMode = card == .fitness ? "fitness" : "health"
+                    onProfile()
+                },
+                label: { $0 == .fitness ? "My Fitness, \(fitnessLine)" : "My Health, score \(score), \(HomeView.band(score))" },
+                tint: { $0 == .fitness ? FitnessStyle.accent : Theme.Card.myHealth }
+            ) { card, _, _ in
+                switch card {
+                case .health: myHealthFace(score: score, plane: false)
+                case .fitness: myFitnessFace
+                }
+            }
+            .onAppear { fitnessSky.hold(at: DriftMotion.length - Double(cardNight.minute)) }
+            .onChange(of: cardNight.minute) { _, minute in
+                fitnessSky.hold(at: DriftMotion.length - Double(minute))
+            }
+        } else {
+            myHealthTile(score: score)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     /// My Health: goals, workouts, medicines, challenges and the Health Profile.
     /// A purple card with the score, its band, and a bar for the score.
     private func myHealthTile(score: Int) -> some View {
-        Button(action: onProfile) {
-            bigTile(tint: DepthTint(base: Theme.Card.myHealth, light: Color(hex: 0xC9BEF7))) {
+        Button {
+            healthMode = "health"
+            onProfile()
+        } label: {
+            myHealthFace(score: score, plane: true)
+        }
+        .buttonStyle(CardButtonStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("My Health, score \(score), \(HomeView.band(score))")
+        .accessibilityHint("Goals, workouts, medicines, challenges and your Health Profile")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// My Health's face: MY HEALTH, the score and its band, and a bar for the score.
+    private func myHealthFace(score: Int, plane: Bool) -> some View {
+            bigTile(tint: DepthTint(base: Theme.Card.myHealth, light: Color(hex: 0xC9BEF7)), plane: plane) {
                 // The icon is gone; its room is kept, so the words stay where they were.
                 Color.clear.frame(width: 38, height: 38)
             } content: {
@@ -183,18 +237,66 @@ struct HomeView: View {
                 .frame(height: 6)
                 .padding(.top, 2)
             }
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Today's food against the target, for the My Fitness card.
+    private var fitnessToday: (eaten: Double, target: Int) {
+        let today = foods.filter { Calendar.current.isDateInToday($0.day) }.reduce(0) { $0 + $1.calories }
+        return (today, FitnessTargets.today.calories)
+    }
+
+    private var fitnessLine: String {
+        let (eaten, target) = fitnessToday
+        if UserProfile.current.details.hideCalories ?? false { return eaten > 0 ? "food logged today" : "log your first meal" }
+        return "\(FoodText.kcal(max(0, Double(target) - eaten))) kcal left"
+    }
+
+    /// My Fitness's face: MY FITNESS, the calories left today (or what's logged, with numbers hidden),
+    /// and a bar for what's eaten against the target. On the same night as My Health's.
+    private var myFitnessFace: some View {
+        let (eaten, target) = fitnessToday
+        let hide = UserProfile.current.details.hideCalories ?? false
+        let left = Double(target) - eaten
+        return bigTile(tint: Theme.Depth.food, plane: false, sky: fitnessSky) {
+            Color.clear.frame(width: 38, height: 38)
+        } content: {
+            ScriptOver(word: "MY FITNESS", scripts: [], tone: .white)
+                .frame(width: 170)
+                .padding(.top, -24)
+                .accessibilityHidden(true)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if hide {
+                    Text(eaten > 0 ? "Food logged" : "Log a meal")
+                        .font(Typography.button)
+                } else {
+                    Text(FoodText.kcal(abs(left)))
+                        .font(Typography.numeral(30))
+                        .contentTransition(.numericText())
+                    Text(left >= 0 ? "kcal left" : "kcal over")
+                        .font(Typography.caption)
+                        .fontWeight(.semibold)
+                        .opacity(0.85)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+            }
+            GeometryReader { geo in
+                Capsule().fill(.white.opacity(0.3))
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(.white).frame(width: max(6, geo.size.width * min(1, hide ? 0 : eaten / Double(max(target, 1)))))
+                    }
+            }
+            .frame(height: 6)
+            .padding(.top, 2)
         }
-        .buttonStyle(CardButtonStyle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("My Health, score \(score), \(HomeView.band(score))")
-        .accessibilityHint("Goals, workouts, medicines, challenges and your Health Profile")
-        .accessibilityAddTraits(.isButton)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     /// A tall card on the splash's night (Drift's landscape, drifting towards morning by itself) with the
     /// splash's man (look up) on the right: the badge top-left and an arrow top-right, then the content
     /// stacked below in white. No shadow.
-    private func bigTile<Badge: View, Content: View>(tint: DepthTint, @ViewBuilder badge: () -> Badge, @ViewBuilder content: () -> Content) -> some View {
+    private func bigTile<Badge: View, Content: View>(tint: DepthTint, plane: Bool = true, sky: DriftMotion? = nil, @ViewBuilder badge: () -> Badge, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top) {
                 badge()
@@ -215,7 +317,7 @@ struct HomeView: View {
         .frame(minHeight: 150)
         .background {
             ZStack(alignment: .bottomTrailing) {
-                DriftLandscape(motion: cardNight, framing: .card)
+                DriftLandscape(motion: sky ?? cardNight, framing: .card)
                 // The man, standing on the right, his shoulders running off the bottom; he looks up by himself.
                 // Small enough that his whole head shows (the picture 1.05 × the strip, about 147pt tall), and
                 // a little lower, so his shoulders run off the bottom edge.
@@ -228,8 +330,9 @@ struct HomeView: View {
             .accessibilityHidden(true)
         }
         // On the quest's plane, as My Health's hero: it tilts in perspective, sways a little by itself and
-        // turns under a sideways drag; a tap still opens My Health. No thickness.
-        .modifier(OnQuestPlaneHome())
+        // turns under a sideways drag; a tap still opens My Health. No thickness. Not in the stack, where a
+        // sideways drag brings the next card forward.
+        .modifier(OnQuestPlaneHome(enabled: plane))
     }
 
     // MARK: Shortcuts
@@ -494,7 +597,14 @@ struct SmoothPath: Shape {
 
 /// Home's My Health card on the quest's plane (`QuestPlaneCard`): the tilt, sway, lit lip and shadow, no thickness.
 private struct OnQuestPlaneHome: ViewModifier {
+    var enabled = true
+
+    @ViewBuilder
     func body(content: Content) -> some View {
-        QuestPlaneCard(radius: 24, depth: 0, side: ClaySlab.edge.0) { content }
+        if enabled {
+            QuestPlaneCard(radius: 24, depth: 0, side: ClaySlab.edge.0) { content }
+        } else {
+            content
+        }
     }
 }

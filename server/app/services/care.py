@@ -2,9 +2,11 @@
 about self-harm never goes to the model: it gets a fixed, warm reply with help
 lines. Signs of a medical emergency get "get help now" before anything else."""
 
+import base64
+import binascii
 import re
 
-from app.schemas.care import AskRequest, HelpLine, IdeasRequest, Safety, TakeRequest
+from app.schemas.care import AskRequest, HelpLine, IdeasRequest, MealItem, MealRequest, Safety, TakeRequest
 from app.services.llm import LLM, Message, OfflineLLM, parse_json
 
 SYSTEM = """You are Care+, the health companion inside the VeyaWell app. You talk with one person about their own health.
@@ -110,3 +112,40 @@ async def ideas(llm: LLM, request: IdeasRequest) -> list[str]:
     reply = await llm.complete(system, [Message("user", f"Suggest {request.count} {what}{area}, fitted to their records.")], max_tokens=600)
     found = parse_json(reply).get("ideas", [])
     return [str(idea).strip() for idea in found if str(idea).strip()][: request.count]
+
+
+MEAL_SYSTEM = """You read photos of meals for the VeyaWell app's food log, often Indian home food.
+List each separate food or drink you can see, with your best estimate of the portion in grams (as served, cooked)
+and what that portion contains. Use everyday names ("dal tadka", "roti", "jeera rice", "paneer butter masala",
+"chicken curry", "salad"). Count rotis, idlis, eggs and the like, and give their total grams. Include visible oil,
+ghee or butter in the dish's numbers. If it isn't food, or you can't tell, return no items. Be realistic, not generous.
+Return only JSON: {"items": [{"name": str, "grams": number, "calories": number, "protein": number, "carbs": number,
+"fat": number, "fibre": number, "sugar": number, "sodium": number (mg), "sat_fat": number}]}"""
+
+
+def image_ok(request: MealRequest) -> bool:
+    """A real picture, under 6 MB once decoded."""
+    try:
+        data = base64.b64decode(request.image, validate=True)
+    except (binascii.Error, ValueError):
+        return False
+    if len(data) > 6_000_000:
+        return False
+    return data[:3] == b"\xff\xd8\xff" or data[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+async def meal(llm: LLM, request: MealRequest) -> list[MealItem]:
+    """The foods in a meal photo, each with its portion and nutrients. The photo isn't stored."""
+    reply = await llm.see(MEAL_SYSTEM, "What's on this plate? Return the JSON.", request.image, request.media_type)
+    found = parse_json(reply).get("items", [])
+    items: list[MealItem] = []
+    for raw in found if isinstance(found, list) else []:
+        if not isinstance(raw, dict):
+            continue
+        try:
+            item = MealItem(**{key: raw[key] for key in MealItem.model_fields if key in raw})
+        except (ValueError, TypeError):
+            continue
+        if item.name.strip() and item.grams > 0:
+            items.append(item)
+    return items[:12]

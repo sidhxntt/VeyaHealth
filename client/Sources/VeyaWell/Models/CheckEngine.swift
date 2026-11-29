@@ -40,6 +40,14 @@ enum CheckRule: Hashable {
     case lowMood(days: Int)
     /// The latest PHQ-9 or GAD-7 at or above a score.
     case mindScore(MindLogKind, Int)
+    /// Protein under a line (grams) on N logged days running (My Fitness › Food).
+    case proteinBelow(Double, days: Int)
+    /// Calories over or under a line on N logged days running.
+    case calories(Direction, Double, days: Int)
+    /// Weight up (or down) more than a number of kilos within N days (My Fitness › Weight).
+    case weightChange(Direction, Double, days: Int)
+    /// The weight trend above or below a number of kilos.
+    case weightLine(Direction, Double)
     /// A reminder.
     case reminder(Schedule)
     /// Something the app can't measure yet (weight, protein, bedtime).
@@ -142,7 +150,22 @@ enum CheckEngine {
             return .noWorkout(.strength, days: has("week") ? 7 : run())
         }
         if has("miss workouts") || has("skip workouts") { return .noWorkout(nil, days: run()) }
-        if has("weight") || has("protein") || has("kg") { return .unsupported("Needs weight or food logging, which isn't in VeyaWell yet.") }
+        if has("protein") && (has("under") || has("below") || has("less than")), let value = values.first {
+            return .proteinBelow(value, days: run())
+        }
+        if (has("calorie") || has("kcal")) && !has("active") && !has("burn") {
+            if has("over") || has("above") || has("more than"), let value = values.first { return .calories(.above, value, days: run()) }
+            if has("under") || has("below") || has("less than"), let value = values.first { return .calories(.below, value, days: run()) }
+        }
+        if has("weight") && (has("rises") || has("goes up") || has("gain") || has("up by")) && has("more than") {
+            return .weightChange(.above, values.first ?? 1, days: has("month") ? 30 : 7)
+        }
+        if has("weight") && (has("drops") || has("falls") || has("goes down") || has("down by")) && has("more than") {
+            return .weightChange(.below, values.first ?? 1, days: has("month") ? 30 : 7)
+        }
+        if has("weight") && (has("above") || has("over")), let value = values.first { return .weightLine(.above, value) }
+        if has("weight") && (has("below") || has("under")), let value = values.first { return .weightLine(.below, value) }
+        if has("weight") || has("protein") || has("kg") { return .unsupported("Log your weight and food in My Fitness, and set the check as \"Alert me if protein is under 80 g for 2 days in a row\" or \"Alert me if weight rises more than 1 kg in a week\".") }
         if has("bedtime") || has("later than") { return .unsupported("Needs bedtime from Apple Health, which isn't connected yet.") }
         return .unsupported("VeyaWell can't read this one automatically yet.")
     }
@@ -380,6 +403,49 @@ enum CheckEngine {
             return last.score >= line
                 ? CheckStatus(state: .triggered, headline: "\(check.short) check at \(last.score)", detail: "\(check.band(last.score).title): \(check.band(last.score).advice)")
                 : CheckStatus(state: .clear, headline: "All clear", detail: "Last \(check.short.lowercased()) check \(last.score) of \(check.maxScore) on \(last.day.formatted(.dateTime.day().month(.abbreviated))).")
+
+        case let .proteinBelow(line, days):
+            let recent = FitnessCache.summary.recent(days) { $0.protein }
+            guard recent.count >= days else {
+                return CheckStatus(state: .unsupported, headline: "Needs food logged", detail: "Log your meals in My Fitness › Food and Calories so protein can be counted.")
+            }
+            let crossed = recent.allSatisfy { $0.value < line }
+            let shown = recent.reversed().map { "\(Int($0.value.rounded())) g" }.joined(separator: ", ")
+            return crossed
+                ? CheckStatus(state: .triggered, headline: "Protein under \(Int(line)) g \(span(days))", detail: "Logged: \(shown). Dal, curd, paneer, eggs, chicken or a glass of milk help.")
+                : CheckStatus(state: .clear, headline: "All clear", detail: "Logged: \(shown).")
+
+        case let .calories(direction, line, days):
+            let recent = FitnessCache.summary.recent(days) { $0.calories }
+            guard recent.count >= days else {
+                return CheckStatus(state: .unsupported, headline: "Needs food logged", detail: "Log your meals in My Fitness › Food and Calories.")
+            }
+            let crossed = recent.allSatisfy { direction == .above ? $0.value > line : $0.value < line }
+            let shown = recent.reversed().map { "\(Int($0.value.rounded()))" }.joined(separator: ", ")
+            return crossed
+                ? CheckStatus(state: .triggered, headline: "Calories \(direction == .above ? "over" : "under") \(Int(line)) \(span(days))", detail: "Logged: \(shown) kcal.")
+                : CheckStatus(state: .clear, headline: "All clear", detail: "Logged: \(shown) kcal.")
+
+        case let .weightChange(direction, kilos, days):
+            let summary = FitnessCache.summary
+            guard summary.weights.count >= 2 else {
+                return CheckStatus(state: .unsupported, headline: "Needs two weigh-ins", detail: "Log your weight in My Fitness › Weight and Body.")
+            }
+            let change = summary.trendChange(days: days) ?? 0
+            let crossed = direction == .above ? change > kilos : change < -kilos
+            let word = days >= 28 ? "this month" : "this week"
+            return crossed
+                ? CheckStatus(state: .triggered, headline: "Weight \(direction == .above ? "up" : "down") \(FoodText.kg(abs(change))) kg \(word)", detail: "On the smoothed trend, which evens out water and salt. Over \(FoodText.kg(kilos)) kg.")
+                : CheckStatus(state: .clear, headline: "All clear", detail: "Trend \(change >= 0 ? "+" : "−")\(FoodText.kg(abs(change))) kg \(word).")
+
+        case let .weightLine(direction, line):
+            guard let trend = FitnessCache.summary.trend.last else {
+                return CheckStatus(state: .unsupported, headline: "Needs a weigh-in", detail: "Log your weight in My Fitness › Weight and Body.")
+            }
+            let crossed = direction == .above ? trend.kg > line : trend.kg < line
+            return crossed
+                ? CheckStatus(state: .triggered, headline: "Weight \(direction == .above ? "above" : "under") \(FoodText.kg(line)) kg", detail: "Trend \(FoodText.kg(trend.kg)) kg.")
+                : CheckStatus(state: .clear, headline: "All clear", detail: "Trend \(FoodText.kg(trend.kg)) kg.")
 
         case let .reminder(schedule):
             return CheckStatus(state: .reminder, headline: describe(schedule, from: goal.createdAt), detail: "A notification reminds you.")

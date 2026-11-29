@@ -47,6 +47,14 @@ struct ContentView: View {
         case mensHealth
         case mind
         case metricsTab(MetricsTab)
+        // My Fitness (DESIGN.md › My Fitness).
+        case food
+        case weight
+        case activity
+        case fitnessHistory
+        case fitnessGoals
+        case dietPlans
+        case dietPlan
     }
 
     @ObserveInjection private var inject
@@ -65,6 +73,8 @@ struct ContentView: View {
     @AppStorage(ProfileKeys.gender) private var genderRaw = Gender.male.rawValue
     @State private var path: [Route] = []
     @State private var documentsTab: DocumentsHubView.Tab = .records
+    /// Which side opened Personal Challenges, for the chooser's presets.
+    @State private var challengeContext: ChallengeChooserView.Context = .health
 
     private var introPlaying: Bool {
         !(isSignedIn && onboarded) && !introMuted && scenePhase == .active
@@ -102,7 +112,9 @@ struct ContentView: View {
                             case .labReports: openDocuments(.labReport)
                             case .prescriptions: openDocuments(.prescription)
                             case .medications: path = [.myHealth, .medications]
-                            case .challenges: path = [.myHealth, .challenges]
+                            case .challenges:
+                                challengeContext = .health
+                                path = [.myHealth, .challenges]
                             }
                         },
                         onOpenChallenge: { challenge in
@@ -221,7 +233,12 @@ struct ContentView: View {
                 case .workouts: path.append(.goals(.workout))
                 case .medicines: path.append(.medications)
                 case .overallProfile: path.append(.healthProfile)
-                case .challenges: path.append(.challenges)
+                case .challenges:
+                    challengeContext = .health
+                    path.append(.challenges)
+                case .fitnessChallenges:
+                    challengeContext = .fitness
+                    path.append(.challenges)
                 case .askCare: openCareChat()
                 case .healthCard: path.append(.healthCard)
                 case .history: path.append(.history)
@@ -229,6 +246,14 @@ struct ContentView: View {
                 case .mensHealth: path.append(.mensHealth)
                 case .mind: path.append(.mind)
                 case .water: path.append(.water)
+                case .food: path.append(.food)
+                case .weight: path.append(.weight)
+                case .activity: path.append(.activity)
+                case .fitnessHistory: path.append(.fitnessHistory)
+                case .fitnessGoals: path.append(.fitnessGoals)
+                case .askCareFitness:
+                    let person = UserProfile.current
+                    path.append(.careTopic(.fitness(summary: FitnessCache.summary.careText(targets: FitnessTargets.today, person: person), focus: .general)))
                 }
             })
         case .profile:
@@ -276,6 +301,30 @@ struct ContentView: View {
             MindView(onOpenWomensHealth: { path.append(.womensHealth) })
         case let .metricsTab(tab):
             DailyMetricsView(onHome: goHome, initialTab: tab)
+        case .food:
+            FoodView(onOpenDietPlans: {
+                path.append(DietSettings.load(UserDefaults.standard.string(forKey: DietSettings.key) ?? "") == nil ? .dietPlans : .dietPlan)
+            })
+        case .dietPlans:
+            DietPlansView(onOpenPlan: {
+                // From Today's plan's "change the plan", go back to it; otherwise open it in the chooser's place.
+                if path.last == .dietPlans { path.removeLast() }
+                if path.last != .dietPlan { path.append(.dietPlan) }
+            })
+        case .dietPlan:
+            DietPlanDayView(onChangePlan: { path.append(.dietPlans) })
+        case .weight:
+            WeightView()
+        case .activity:
+            ActivityView(onOpenDailyMetrics: { path.append(.metricsTab(.activity)) })
+        case .fitnessHistory:
+            FitnessHistoryView()
+        case .fitnessGoals:
+            GoalsHomeView(
+                program: .workout,
+                onStart: { path.append(.goalSetup(.workout, $0)) },
+                onAdd: { path.append(.goalsIntro(.workout)) }
+            )
         case .healthProfile:
             HealthProfileView()
         case .challenges:
@@ -285,7 +334,7 @@ struct ContentView: View {
                 onOpenPast: { path.append(.challengeResult($0.persistentModelID)) }
             )
         case .challengeChooser:
-            ChallengeChooserView(onContinue: { path.append(.challengeSetup($0)) }, onPreset: { path.append(.challengeSetup(.custom, preset: $0)) })
+            ChallengeChooserView(context: challengeContext, onContinue: { path.append(.challengeSetup($0)) }, onPreset: { path.append(.challengeSetup(.custom, preset: $0)) })
         case let .challengeSetup(kind, preset):
             ChallengeSetupView(kind: kind, preset: preset) { challenge in
                 // Swap the chooser and form for the "Challenge is on" screen.
@@ -357,8 +406,8 @@ struct ContentView: View {
             GoalsIntroView(program: program, onStart: { path.append(.goalSetup(program, $0)) })
         case let .goalSetup(program, mode):
             GoalSetupFlow(program: program, mode: mode) {
-                // Back to the list, which now shows what was just set.
-                while let last = path.last, last != .goals(program) { path.removeLast() }
+                // Back to the list, which now shows what was just set (My Fitness's Fitness Goals too).
+                while let last = path.last, last != .goals(program), last != .fitnessGoals { path.removeLast() }
             }
         case let .documents(kind):
             DocumentsHubView(
@@ -480,6 +529,8 @@ struct ContentView: View {
         CycleCache.refresh(in: modelContext)
         MensCache.refresh(in: modelContext)
         MindCache.refresh(in: modelContext)
+        FitnessCache.refresh(in: modelContext)
+        FitnessChallenges.run(in: modelContext)
         NotificationPrefs.scheduleCycle()
         NotificationPrefs.scheduleMens()
         ScoreHistory.update(in: modelContext)

@@ -13,13 +13,14 @@
  *
  * VeyaWell's version: the cards are the app's depth cards (My Health's board: a gradient from the lighter shade to the
  * card's colour, a lit top edge, white words), each a part of the app, in place of the design's halftone bank cards
- * (so there are no pictures and no dot screen); the streaks are in the app's card colours; the site's font. The arc,
- * its spring, the drag, the ghosts, the streaks and the timing are the design's, untouched.
+ * (no dot screen); a card can carry the app's own 3D art for that part (a Lottie, `art`), drawn on the right between
+ * its title and its words; the streaks are in the app's card colours; the site's font. The arc, its spring, the drag,
+ * the ghosts, the streaks and the timing are the design's, untouched.
  *
- *   <CardArc cards={[{ title, text, line, tint: [colour, lighter] }, …]} />
+ *   <CardArc cards={[{ title, text, line, tint: [colour, lighter], art? }, …]} />
  *
  * Props
- *   cards     { title, text, line, tint }[]  title may have line breaks
+ *   cards     { title, text, line, tint, art? }[]  title may have line breaks; art: a Lottie or picture
  *   start     the card in the centre at first                    0
  *   interval  seconds between turns while left alone             3.6
  *   streaks   how much light runs behind, 0–1.4                  1
@@ -33,8 +34,9 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import Art from "./Art";
 
-export type ArcCard = { title: string; text: string; line: string; tint: [string, string] };
+export type ArcCard = { title: string; text: string; line: string; tint: [string, string]; art?: string };
 type Props = {
   cards: ArcCard[];
   start?: number;
@@ -303,6 +305,7 @@ export default function CardArc({ cards, start = 0, interval = 3.6, streaks = 1,
             {list.map((c, i) => (
               <div key={c.title} ref={(n) => { cardEls.current[i] = n; }} className="crc-card" data-crc-i={i} aria-hidden={i !== center} style={{ "--b": c.tint[0], "--l": c.tint[1] } as CSSProperties}>
                 <div className="crc-face">
+                  {c.art && <Art src={c.art} className="crc-art" />}
                   <b>{c.title}</b>
                   <div>
                     <p>{c.text}</p>
@@ -351,6 +354,8 @@ const css = `
   background: linear-gradient(162deg, var(--l) 0%, var(--b) 62%);
   box-shadow: 0 22px 40px -22px rgba(0,0,0,calc(.9 - var(--g) * .9)), inset 0 1px 0 rgba(255,255,255,calc(.45 - var(--g) * .45)); }
 .crc-face { position: absolute; inset: 0; padding: 1.3em 1.2em calc(var(--ch) * .14); display: flex; flex-direction: column; justify-content: space-between; opacity: calc(1 - var(--g) * 1.4); }
+.crc-art { position: absolute; right: .7em; top: 30%; width: 36%; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.crc-art img, .crc-art svg { max-width: 100%; max-height: 100%; }
 .crc-face b { font-size: 1.62em; font-weight: 600; letter-spacing: -.03em; line-height: 1.1; white-space: pre-line; }
 .crc-face p { margin: 0 0 .7em; font-size: .9em; line-height: 1.42; font-weight: 500; opacity: .92; }
 .crc-face span { font-size: .8em; font-weight: 600; opacity: .82; }

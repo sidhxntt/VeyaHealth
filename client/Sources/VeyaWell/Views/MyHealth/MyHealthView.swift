@@ -8,7 +8,12 @@ import SwiftUI
 struct MyHealthView: View {
     enum Section: Hashable {
         case healthCard, askCare, mind, history, overallProfile, goals, workouts, medicines, challenges, womensHealth, mensHealth, water
+        // My Fitness.
+        case food, weight, activity, fitnessHistory, fitnessGoals, askCareFitness, fitnessChallenges
     }
+
+    /// Which side is showing, when My Fitness is on.
+    enum Mode: String, Hashable { case health, fitness }
 
     var name = "there"
     var gender: Gender = .male
@@ -25,9 +30,15 @@ struct MyHealthView: View {
     @Query(sort: \WorkoutPlan.createdAt, order: .reverse) private var workoutPlans: [WorkoutPlan]
     @Query(sort: \PersonalChallenge.createdAt, order: .reverse) private var challenges: [PersonalChallenge]
     @Query(sort: \ScoreSnapshot.day, order: .reverse) private var snapshots: [ScoreSnapshot]
+    @Query(sort: \MindLog.day, order: .reverse) private var mindLogs: [MindLog]
     @State private var appeared = false
+    /// My Health or My Fitness: the switch under the header (only with My Fitness on), kept between visits.
+    @AppStorage("myHealth.mode") private var modeRaw = Mode.health.rawValue
     /// The hero's own night (Drift), drifting by itself.
     @State private var heroNight = DriftMotion()
+    /// My Fitness's sky on the hero: the mirror of My Health's (deep night while My Health's is near sunrise,
+    /// and the other way round), so the two sides never look the same. Held there as My Health's drifts.
+    @State private var fitnessNight = DriftMotion()
     /// A card is being held and moved, so the page stays still under it.
     @State private var boardHolding = false
     private let profileWatch = ProfileWatch()
@@ -41,46 +52,28 @@ struct MyHealthView: View {
         let profile = CrossProfile.build(notes: notes, documents: documents)
         let points = profile.score
 
+        let fitnessOn = UserProfile.current.fitnessEnabled
+        let fitness = fitnessOn && modeRaw == Mode.fitness.rawValue
+
         ScrollView {
             VStack(spacing: gap) {
                 header(score: Double(points) / 100)
 
                 // The night card (Drift and the look-up man) with Ask Care+.
-                hero(points: points)
-                    .padding(.top, 26)
-                    .reveal(appeared, delay: 0.05, rise: 20)
+                hero(points: points, word: fitness ? "MY FITNESS" : "MY HEALTH", night: fitness ? fitnessNight : heroNight) {
+                    onOpen(fitness ? .askCareFitness : .askCare)
+                }
+                .onAppear { fitnessNight.hold(at: DriftMotion.length - Double(heroNight.minute)) }
+                .onChange(of: heroNight.minute) { _, minute in
+                    fitnessNight.hold(at: DriftMotion.length - Double(minute))
+                }
+                .padding(.top, 26)
+                .reveal(appeared, delay: 0.05, rise: 20)
 
-                historyButton
-                    .reveal(appeared, delay: 0.09, rise: 20)
-
-                // The tools as a board of 3D cards you can rearrange (hold, drag, throw), the same
-                // board as Home's. See HealthBoard.swift and DESIGN.md › My Health.
-                HealthBoard(
-                    tiles: boardTiles,
-                    storageKey: "myHealth.cardOrder",
-                    gap: gap,
-                    revealDelay: 0.12,
-                    lead: AnyView(boardTitle(points: points)),
-                    isHolding: $boardHolding,
-                    appeared: appeared,
-                    onOpen: { open($0) }
-                ) { card in
-                    switch card {
-                    case .profile:
-                        tile("Overall\nHealth\nProfile", line: "\(profile.band) · \(points)", tint: Theme.Depth.metrics, trailing: false)
-                    case .goals:
-                        tile("Personal\nGoals and\nChecks", line: goalsLine(.health), tint: Theme.Depth.prescriptions, trailing: true)
-                    case .workouts:
-                        tile("Personal\nWorkout\nPlans", line: workoutLine, tint: Theme.Depth.symptoms, trailing: false)
-                    case .medicines:
-                        tile("Medicines\nReminder\nLogging", line: medicinesLine, tint: Theme.Depth.medicines, trailing: true)
-                    case .womensHealth:
-                        womensHealthCard
-                    case .mensHealth:
-                        mensHealthCard
-                    case .challenges:
-                        challengesCard
-                    }
+                if fitness {
+                    MyFitnessSection(gap: gap, appeared: appeared, boardHolding: $boardHolding, onOpen: onOpen)
+                } else {
+                    healthSide(points: points, profile: profile)
                 }
             }
             .padding(.horizontal, margin)
@@ -89,7 +82,15 @@ struct MyHealthView: View {
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .scrollDisabled(boardHolding)
-        .skyBackground(.myHealth, entrance: .none)
+        // My Health | My Fitness: the floating glass navbar along the bottom, as Daily Metrics', with My Fitness on
+        // (Profile or onboarding). See DESIGN.md › My Fitness.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if fitnessOn {
+                ModeNavBar(fitness: fitness) { modeRaw = ($0 ? Mode.fitness : Mode.health).rawValue }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .skyBackground(fitness ? .workouts : .myHealth, entrance: .none)
         .toolbar(.hidden, for: .navigationBar)
         .preferredColorScheme(.light)
         .onAppear {
@@ -99,11 +100,51 @@ struct MyHealthView: View {
                 withAnimation { appeared = true }
             }
         }
+        .animation(.snappy, value: fitness)
         .enableInjection()
     }
 
-    /// Back arrow, then three glass balls (Construct's icon plate): Water, Mind, and the memoji inside the
-    /// score ring.
+    /// My Health's side: the history row and the board of tools.
+    @ViewBuilder
+    private func healthSide(points: Int, profile: CrossProfile) -> some View {
+        historyButton
+            .reveal(appeared, delay: 0.09, rise: 20)
+
+        // The tools as a board of 3D cards you can rearrange (hold, drag, throw), the same
+        // board as Home's. See HealthBoard.swift and DESIGN.md › My Health.
+        HealthBoard(
+            tiles: boardTiles,
+            storageKey: "myHealth.cardOrder.v2", // v2: Mind took Workouts' place
+            gap: gap,
+            revealDelay: 0.12,
+            lead: AnyView(boardTitle(points: points)),
+            isHolding: $boardHolding,
+            appeared: appeared,
+            onOpen: { open($0) }
+        ) { card in
+            switch card {
+            case .profile:
+                tile("Overall\nHealth\nProfile", line: "\(profile.band) · \(points)", tint: Theme.Depth.metrics, trailing: false)
+            case .goals:
+                tile("Personal\nGoals and\nChecks", line: goalsLine(.health), tint: Theme.Depth.prescriptions, trailing: true)
+            case .workouts:
+                tile("Personal\nWorkout\nPlans", line: workoutLine, tint: Theme.Depth.symptoms, trailing: false)
+            case .mind:
+                tile("Mind,\nMood and\nCheck-ins", line: mindLine, tint: Theme.Depth.mind, trailing: false)
+            case .medicines:
+                tile("Medicines\nReminder\nLogging", line: medicinesLine, tint: Theme.Depth.medicines, trailing: true)
+            case .womensHealth:
+                womensHealthCard
+            case .mensHealth:
+                mensHealthCard
+            case .challenges:
+                challengesCard
+            }
+        }
+    }
+
+    /// Back arrow, then two glass balls (Construct's icon plate): Water, and the memoji inside the score
+    /// ring. Mind has its own tile on the board now.
     private func header(score: Double) -> some View {
         HStack {
             Button { dismiss() } label: {
@@ -116,16 +157,13 @@ struct MyHealthView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
             Spacer()
-            // Construct's icon plate: three lit glass balls (icons, so not the async button), the light
-            // travelling between them. Water in water blue, Mind in its teal, you in the score's colour
+            // Construct's icon plate: two lit glass balls (icons, so not the async button), the light
+            // travelling between them. Water in water blue, you in the score's colour
             // with the score ring round it. See DESIGN.md › My Health.
             let points = Int((score * 100).rounded())
             IconPlateRow(items: [
                 .symbol("water", "drop.fill", tint: Theme.Card.metrics, label: "Water", hint: "Opens Water: log drinks and see today") {
                     onOpen(.water)
-                },
-                .symbol("mind", "leaf.fill", tint: MindStyle.accent, label: "Mind", hint: "Opens Mind: mood, check-ins and support") {
-                    onOpen(.mind)
                 },
                 .you(score: points) { openProfile() },
             ])
@@ -145,10 +183,11 @@ struct MyHealthView: View {
     /// The hero, made as Home's My Health card is: Drift's night drifting by itself, the splash's man on the
     /// right looking up now and then, "MY HEALTH" heavy at the top left (script over, no handwriting), and Ask
     /// Care+ (the punch grill) on the left half, in the dawn's apricot. See DESIGN.md › My Health.
-    private func hero(points: Int) -> some View {
+    private func hero(points: Int, word: String, night: DriftMotion, onAsk: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            ScriptOver(word: "MY HEALTH", scripts: [], tone: .white)
-                .frame(width: 170)
+            ScriptOver(word: word, scripts: [], tone: .white)
+                .frame(width: word.count > 9 ? 196 : 170)
+                .id(word)
                 .accessibilityHidden(true)
 
             Spacer(minLength: 0)
@@ -156,7 +195,7 @@ struct MyHealthView: View {
             // Ask Care+ on the left half, clear of the man: Construct's punch grill in the sky's own colour,
             // changing with it as the night drifts (teal at night, apricot at dawn).
             HStack(spacing: 10) {
-                NightGrill(night: heroNight) { onOpen(.askCare) }
+                NightGrill(night: night, action: onAsk)
                     // A little shorter than half the card.
                     .frame(width: 124, height: 48)
                     .accessibilityLabel("Ask Care+")
@@ -168,7 +207,7 @@ struct MyHealthView: View {
         .frame(height: 232)
         .background {
             ZStack(alignment: .bottomTrailing) {
-                DriftLandscape(motion: heroNight, framing: .card)
+                DriftLandscape(motion: night, framing: .card)
                 // The man on the right, his whole head in view (about 182pt tall), his shoulders off the bottom.
                 LookUpScene(figureWidth: 1.05, showsGround: false, showsBeam: false, interactive: false)
                     .frame(width: 260)
@@ -230,7 +269,8 @@ struct MyHealthView: View {
 
     /// The cards on the board, in their usual order: Women's and Men's Health only when turned on.
     private var boardTiles: [MyHealthTile] {
-        var tiles: [MyHealthTile] = [.profile, .goals, .workouts, .medicines]
+        // Workouts leave the board for My Fitness (with food); Mind takes their place.
+        var tiles: [MyHealthTile] = [.profile, .goals, .mind, .medicines]
         if UserProfile.current.womensHealthEnabled { tiles.append(.womensHealth) }
         if UserProfile.current.mensHealthEnabled { tiles.append(.mensHealth) }
         tiles.append(.challenges)
@@ -244,6 +284,7 @@ struct MyHealthView: View {
         case .profile: onOpen(.overallProfile)
         case .goals: onOpen(.goals)
         case .workouts: onOpen(.workouts)
+        case .mind: onOpen(.mind)
         case .medicines: onOpen(.medicines)
         case .womensHealth: onOpen(.womensHealth)
         case .mensHealth: onOpen(.mensHealth)
@@ -290,6 +331,16 @@ struct MyHealthView: View {
     private var workoutLine: String {
         guard let plan = workoutPlans.first else { return "Build your plan" }
         return "Week \(plan.week) · \(plan.doneThisWeek)/\(plan.content.sessions.count) this week"
+    }
+
+    /// "Feeling good today", the last mood, or an invitation.
+    private var mindLine: String {
+        guard let last = mindLogs.first(where: { $0.kind == .mood }), let mood = last.values.first else {
+            return "How are you feeling?"
+        }
+        let word = MindStyle.words[min(max(Int(mood.rounded()) - 1, 0), 4)]
+        if Calendar.current.isDateInToday(last.day) { return "Feeling \(word.lowercased()) today" }
+        return "Last: \(word) · check in"
     }
 
     private var medicinesLine: String {
@@ -492,7 +543,7 @@ struct MyHealthView: View {
 
 #Preview("Male") {
     MyHealthView(gender: .male)
-        .modelContainer(for: [SymptomNote.self, Medication.self, DoseLog.self, PersonalGoal.self, PersonalChallenge.self, ChallengeLog.self], inMemory: true)
+        .modelContainer(for: [SymptomNote.self, Medication.self, DoseLog.self, PersonalGoal.self, PersonalChallenge.self, ChallengeLog.self, FoodEntry.self, WeightEntry.self, FoodRecipe.self, WorkoutPlan.self, MindLog.self, ScoreSnapshot.self], inMemory: true)
 }
 
 /// Ask Care+'s punch grill on the hero's night, coloured by the sky as it drifts: the plate the horizon's
@@ -522,5 +573,66 @@ private struct NightGrill: View {
 private struct OnQuestPlane: ViewModifier {
     func body(content: Content) -> some View {
         QuestPlaneCard(radius: 28, depth: 0, side: ClaySlab.edge.0) { content }
+    }
+}
+
+/// My Health | My Fitness, as Daily Metrics' floating glass navbar (`MetricsNavBar`): the side showing is an ink pill
+/// with its icon and name, the other its icon; the pill slides across with a spring and a selection haptic.
+private struct ModeNavBar: View {
+    let fitness: Bool
+    let onPick: (Bool) -> Void
+
+    @Namespace private var namespace
+
+    var body: some View {
+        HStack(spacing: 6) {
+            item("My Health", symbol: "heart.text.square.fill", on: !fitness) { onPick(false) }
+            item("My Fitness", symbol: "figure.run", on: fitness) { onPick(true) }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 64)
+        .fixedSize(horizontal: true, vertical: false)
+        .background {
+            Capsule()
+                .fill(.white.opacity(0.55))
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.75), lineWidth: 1))
+                .shadow(color: Theme.ink.opacity(0.16), radius: 20, y: 14)
+        }
+        // Only as wide as its two items, centred.
+        .frame(maxWidth: .infinity)
+        .padding(.bottom, 4)
+        .sensoryFeedback(.selection, trigger: fitness)
+    }
+
+    private func item(_ title: String, symbol: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(.spring(duration: 0.35, bounce: 0.2)) { action() }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(Typography.subtext)
+                if on {
+                    Text(title)
+                        .font(Typography.caption)
+                        .fontWeight(.semibold)
+                        .fixedSize()
+                }
+            }
+            .foregroundStyle(on ? Color.white : Theme.ink.opacity(0.55))
+            .padding(.horizontal, on ? 18 : 16)
+            .frame(height: 48)
+            .background {
+                if on {
+                    Capsule()
+                        .fill(Theme.ink)
+                        .matchedGeometryEffect(id: "pill", in: namespace)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
     }
 }

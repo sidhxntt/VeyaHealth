@@ -17,6 +17,9 @@ enum SyncKind: String, CaseIterable {
     case cycleEntry = "cycle_entry"
     case mensLog = "mens_log"
     case mindLog = "mind_log"
+    case foodEntry = "food_entry"
+    case weightEntry = "weight_entry"
+    case foodRecipe = "food_recipe"
     case doseLog = "dose_log"
     case goalLog = "goal_log"
     case challengeLog = "challenge_log"
@@ -103,6 +106,9 @@ enum SyncRecords {
         for item in fetch(CycleEntry.self, in: context) { put(.cycleEntry, item.syncID, payload(item)) }
         for item in fetch(MensLog.self, in: context) { put(.mensLog, item.syncID, payload(item)) }
         for item in fetch(MindLog.self, in: context) { put(.mindLog, item.syncID, payload(item)) }
+        for item in fetch(FoodEntry.self, in: context) { put(.foodEntry, item.syncID, payload(item)) }
+        for item in fetch(WeightEntry.self, in: context) { put(.weightEntry, item.syncID, payload(item)) }
+        for item in fetch(FoodRecipe.self, in: context) { put(.foodRecipe, item.syncID, payload(item)) }
         return out
     }
 
@@ -173,6 +179,21 @@ enum SyncRecords {
 
     static func payload(_ m: MindLog) -> JSON {
         ["day": WireDate.string(m.day), "kindRaw": m.kindRaw, "values": m.values, "tags": m.tags, "note": m.note]
+    }
+
+    static func payload(_ m: FoodEntry) -> JSON {
+        ["day": WireDate.string(m.day), "mealRaw": m.mealRaw, "name": m.name, "foodID": m.foodID, "grams": m.grams, "portion": m.portion,
+         "calories": m.calories, "protein": m.protein, "carbs": m.carbs, "fat": m.fat, "fibre": m.fibre, "sugar": m.sugar,
+         "sodium": m.sodium, "satFat": m.satFat, "sourceRaw": m.sourceRaw, "loggedAt": WireDate.string(m.loggedAt)]
+    }
+
+    static func payload(_ m: FoodRecipe) -> JSON {
+        ["name": m.name, "ingredientsJSON": m.ingredientsJSON, "cookedGrams": m.cookedGrams, "servings": m.servings, "createdAt": WireDate.string(m.createdAt)]
+    }
+
+    static func payload(_ m: WeightEntry) -> JSON {
+        ["day": WireDate.string(m.day), "kg": m.kg, "bodyFat": m.bodyFat ?? NSNull(), "waistCm": m.waistCm ?? NSNull(),
+         "sourceRaw": m.sourceRaw, "externalID": m.externalID]
     }
 
     // MARK: In
@@ -331,6 +352,42 @@ enum SyncRecords {
             m.tags = p.strings("tags", m.tags)
             m.note = p.string("note", m.note)
             return payload(m)
+        case .foodEntry:
+            let m = find(FoodEntry.self, id, in: context) ?? insert(FoodEntry(day: .now, meal: .snacks, name: "", nutrients: .zero, source: .quick), id, context)
+            m.day = p.date("day", m.day)
+            m.mealRaw = p.string("mealRaw", m.mealRaw)
+            m.name = p.string("name", m.name)
+            m.foodID = p.string("foodID", m.foodID)
+            m.grams = p.double("grams", m.grams)
+            m.portion = p.string("portion", m.portion)
+            m.calories = p.double("calories", m.calories)
+            m.protein = p.double("protein", m.protein)
+            m.carbs = p.double("carbs", m.carbs)
+            m.fat = p.double("fat", m.fat)
+            m.fibre = p.double("fibre", m.fibre)
+            m.sugar = p.double("sugar", m.sugar)
+            m.sodium = p.double("sodium", m.sodium)
+            m.satFat = p.double("satFat", m.satFat)
+            m.sourceRaw = p.string("sourceRaw", m.sourceRaw)
+            m.loggedAt = p.date("loggedAt", m.loggedAt)
+            return payload(m)
+        case .weightEntry:
+            let m = find(WeightEntry.self, id, in: context) ?? insert(WeightEntry(day: .now, kg: 0), id, context)
+            m.day = p.date("day", m.day)
+            m.kg = p.double("kg", m.kg)
+            m.bodyFat = p.optionalDouble("bodyFat", m.bodyFat)
+            m.waistCm = p.optionalDouble("waistCm", m.waistCm)
+            m.sourceRaw = p.string("sourceRaw", m.sourceRaw)
+            m.externalID = p.string("externalID", m.externalID)
+            return payload(m)
+        case .foodRecipe:
+            let m = find(FoodRecipe.self, id, in: context) ?? insert(FoodRecipe(name: "", ingredients: [], cookedGrams: 0, servings: 1), id, context)
+            m.name = p.string("name", m.name)
+            m.ingredientsJSON = p.string("ingredientsJSON", m.ingredientsJSON)
+            m.cookedGrams = p.double("cookedGrams", m.cookedGrams)
+            m.servings = p.int("servings", m.servings)
+            m.createdAt = p.date("createdAt", m.createdAt)
+            return payload(m)
         case .profile, .setting:
             return nil
         }
@@ -355,6 +412,9 @@ enum SyncRecords {
         for item in fetch(CycleEntry.self, in: context) { context.delete(item) }
         for item in fetch(MensLog.self, in: context) { context.delete(item) }
         for item in fetch(MindLog.self, in: context) { context.delete(item) }
+        for item in fetch(FoodEntry.self, in: context) { context.delete(item) }
+        for item in fetch(WeightEntry.self, in: context) { context.delete(item) }
+        for item in fetch(FoodRecipe.self, in: context) { context.delete(item) }
         try? context.save()
     }
 
@@ -378,6 +438,9 @@ enum SyncRecords {
         case .cycleEntry: find(CycleEntry.self, id, in: context).map(context.delete)
         case .mensLog: find(MensLog.self, id, in: context).map(context.delete)
         case .mindLog: find(MindLog.self, id, in: context).map(context.delete)
+        case .foodEntry: find(FoodEntry.self, id, in: context).map(context.delete)
+        case .weightEntry: find(WeightEntry.self, id, in: context).map(context.delete)
+        case .foodRecipe: find(FoodRecipe.self, id, in: context).map(context.delete)
         case .profile, .setting: break
         }
     }
@@ -421,3 +484,6 @@ extension ScoreSnapshot: SyncIdentified { static func matching(_ id: String) -> 
 extension CycleEntry: SyncIdentified { static func matching(_ id: String) -> Predicate<CycleEntry> { #Predicate { $0.syncID == id } } }
 extension MensLog: SyncIdentified { static func matching(_ id: String) -> Predicate<MensLog> { #Predicate { $0.syncID == id } } }
 extension MindLog: SyncIdentified { static func matching(_ id: String) -> Predicate<MindLog> { #Predicate { $0.syncID == id } } }
+extension FoodEntry: SyncIdentified { static func matching(_ id: String) -> Predicate<FoodEntry> { #Predicate { $0.syncID == id } } }
+extension WeightEntry: SyncIdentified { static func matching(_ id: String) -> Predicate<WeightEntry> { #Predicate { $0.syncID == id } } }
+extension FoodRecipe: SyncIdentified { static func matching(_ id: String) -> Predicate<FoodRecipe> { #Predicate { $0.syncID == id } } }

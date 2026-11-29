@@ -15,3 +15,6 @@ backup-*.tar.gz
 
 # Local Netlify folder
 .netlify
+
+# Built by client/scripts/foods/sr.py on the way to Foods.json
+client/scripts/foods/usda.json

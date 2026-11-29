@@ -41,7 +41,7 @@ enum HomeTile: String, BoardTile, CaseIterable {
 
 /// My Health's tools. Women's and Men's Health are there only when turned on.
 enum MyHealthTile: String, BoardTile, CaseIterable {
-    case profile, goals, workouts, medicines, womensHealth, mensHealth, challenges
+    case profile, goals, workouts, mind, medicines, womensHealth, mensHealth, challenges
 
     var wide: Bool {
         switch self {
@@ -52,7 +52,7 @@ enum MyHealthTile: String, BoardTile, CaseIterable {
 
     var faceHeight: CGFloat {
         switch self {
-        case .profile, .goals, .workouts, .medicines: 178
+        case .profile, .goals, .workouts, .mind, .medicines: 178
         case .womensHealth, .mensHealth: 160
         case .challenges: 170
         }
@@ -1181,6 +1181,15 @@ enum BoardSound {
             ]) ?? 0
         }
         guard let id = plateIDs[i], id != 0 else { return }
+        AudioServicesPlaySystemSound(id)
+    }
+
+    private static var sunID: SystemSoundID?
+
+    /// Sun orb (Construct Design): a soft tick at every hour dragged through (1180Hz, gone in 28ms).
+    static func sunTick() {
+        if sunID == nil { sunID = make(name: "sun-tick", tones: [Tone(f: 1180, d: 0.028, g: 0.03)]) ?? 0 }
+        guard let id = sunID, id != 0 else { return }
         AudioServicesPlaySystemSound(id)
     }
 

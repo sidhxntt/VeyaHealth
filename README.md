@@ -103,6 +103,7 @@ Pick another simulator with `make run DEVICE="iPhone 17"`, or a specific phone w
 |---|---|
 | `make up` | Start Postgres, Redis, the API and the worker, and seed the demo account. API on http://localhost:8000, docs at `/docs` |
 | `make seed` | Put the demo account back exactly as `server/app/seed/demo.json` has it |
+| `make seed-fitness` | Fill the demo account's My Fitness (six months of food, weigh-ins and workouts, fitness goals, challenges, a recipe, a diet plan), keeping everything else |
 | `make wipe` | Empty the demo account but keep the user (`make seed` refills it) |
 | `make test` | Run the backend tests |
 | `make logs` / `make down` | Follow logs / stop (data is kept) |

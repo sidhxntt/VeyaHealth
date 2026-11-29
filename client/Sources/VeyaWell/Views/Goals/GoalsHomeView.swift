@@ -3,7 +3,7 @@ import Inject
 import SwiftData
 import SwiftUI
 
-/// Personal Goals and Checks, or Personal Workout Plans: the intro until anything
+/// Personal Goals and Checks, or Fitness Goals and Checks: the intro until anything
 /// is set, then what's been set, grouped by area.
 struct GoalsHomeView: View {
     var program: GoalProgram = .health
@@ -72,7 +72,7 @@ struct GoalsHomeView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Eyebrow("\(Set(goals.map(\.area)).count) areas · \(goals.count) set", color: sky.eyebrow)
                             // Two lines on purpose, each kept whole (as Your Medications).
-                            Text(program == .health ? "Personal Goals\nand Checks" : "Personal\nWorkout Plans")
+                            Text(program == .health ? "Personal Goals\nand Checks" : "Fitness Goals\nand Checks")
                                 .font(Typography.heading)
                                 .lineLimit(2)
                                 .minimumScaleFactor(0.4)
@@ -592,7 +592,7 @@ extension TrackArea {
     }
 }
 
-/// "Set Personal Goals and Checks" / "Set Personal Workout Plans": the high-five,
+/// "Set Personal Goals and Checks" / "Set Fitness Goals and Checks": the high-five,
 /// Care+ Setting and Manual Setting.
 struct GoalsIntroView: View {
     var program: GoalProgram = .health
@@ -618,11 +618,11 @@ struct GoalsIntroView: View {
                 artHeight: 170,
                 tint: sky.eyebrow,
                 // Also opened from + on the list, so it doesn't say "none yet".
-                eyebrow: program == .health ? "Goals and checks" : "Workout plans",
-                title: program == .health ? "Let Care+ suggest goals, or pick your own" : "Add your own workout targets",
+                eyebrow: program == .health ? "Goals and checks" : "Fitness goals and checks",
+                title: program == .health ? "Let Care+ suggest goals, or pick your own" : "Let Care+ suggest fitness goals, or pick your own",
                 message: program == .health
                     ? "Goals are what you aim for. Checks warn you when something drifts."
-                    : "Targets like weekly cardio minutes sit alongside your workout plan, under Targets.",
+                    : "Goals are what you aim for, like weekly cardio minutes. Checks warn you when something drifts.",
                 benefits: [
                     EmptyStateBenefit(symbol: "sparkles", title: "Care+ Setting", detail: "Suggestions from your notes and reports"),
                     EmptyStateBenefit(symbol: "slider.horizontal.3", title: "Manual Setting", detail: "Build your own, step by step"),

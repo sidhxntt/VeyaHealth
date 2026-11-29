@@ -6,7 +6,7 @@ COMPOSE := docker compose
 RUN := $(COMPOSE) run --rm --no-deps api
 
 .DEFAULT_GOAL := help
-.PHONY: help env up down stop logs ps deps migrate revision migration test lint fmt shell sh psql redis tools reset wipe keys seed seed-export image
+.PHONY: help env up down stop logs ps deps migrate revision migration test lint fmt shell sh psql redis tools reset wipe keys seed seed-fitness seed-export image
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -71,6 +71,9 @@ tools: ## Start Adminer on http://localhost:8080 (server db, user and password v
 
 seed: ## Put the demo account back exactly as app/seed/demo.json has it (undoes changes made in the app)
 	$(COMPOSE) exec api python -m app.seed --reset
+
+seed-fitness: ## Fill the demo account's My Fitness (food, weigh-ins, workouts, goals, challenges), keeping everything else
+	$(COMPOSE) exec api python -m app.seed fitness
 
 seed-export: ## Save the demo account as it is now into app/seed/demo.json
 	$(COMPOSE) exec api python -m app.seed export

@@ -26,12 +26,21 @@ targets:
     dependencies:
       - package: Inject
       - package: Lottie
+    # HealthKit, for My Fitness's Apple Health switch (food and weight). Nothing is read or written until it's on.
+    entitlements:
+      path: Sources/VeyaWell/Resources/VeyaWell.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
     info:
       path: Sources/VeyaWell/Resources/Info.plist
       properties:
         CFBundleDisplayName: VeyaWell
         UILaunchScreen: {}
-        NSCameraUsageDescription: VeyaWell uses the camera to scan your prescriptions and lab reports.
+        NSCameraUsageDescription: VeyaWell uses the camera to scan your prescriptions and lab reports, and food barcodes and meals in My Fitness.
+        # My Fitness › Apple Health (off until turned on): food and weigh-ins, both ways.
+        NSHealthShareUsageDescription: VeyaWell reads food logged in other apps and weigh-ins from your scale, so My Fitness shows your whole day.
+        NSHealthUpdateUsageDescription: VeyaWell saves the food and weigh-ins you log in My Fitness to Apple Health.
         NSFaceIDUsageDescription: VeyaWell uses Face ID to keep your health records private when you turn on the app lock.
         # Care+ › Hold to speak: your question, heard and turned into text on your iPhone.
         NSMicrophoneUsageDescription: Care+ listens while you hold to speak, so you can ask your question out loud.

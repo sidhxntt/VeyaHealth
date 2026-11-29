@@ -67,3 +67,29 @@ class IdeasRequest(BaseModel):
 class IdeasResponse(BaseModel):
     ideas: list[str]
     model: str
+
+
+class MealRequest(BaseModel):
+    """A meal photo from My Fitness, base64. Read once and not kept."""
+
+    # About 6 MB of base64 at most; the app sends a 1024px JPEG (a few hundred KB).
+    image: str = Field(min_length=100, max_length=8_000_000)
+    media_type: Literal["image/jpeg", "image/png"] = "image/jpeg"
+
+
+class MealItem(BaseModel):
+    name: str = Field(max_length=120)
+    grams: float = Field(ge=0, le=3000)
+    calories: float = Field(ge=0, le=5000)
+    protein: float = Field(default=0, ge=0, le=500)
+    carbs: float = Field(default=0, ge=0, le=1000)
+    fat: float = Field(default=0, ge=0, le=500)
+    fibre: float = Field(default=0, ge=0, le=200)
+    sugar: float = Field(default=0, ge=0, le=500)
+    sodium: float = Field(default=0, ge=0, le=20000)
+    sat_fat: float = Field(default=0, ge=0, le=300)
+
+
+class MealResponse(BaseModel):
+    items: list[MealItem]
+    model: str

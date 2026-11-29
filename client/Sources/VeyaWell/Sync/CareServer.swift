@@ -35,6 +35,16 @@ enum CareServer {
         return cleaned.isEmpty ? nil : cleaned
     }
 
+    /// `/v1/care/meal`: a meal photo (JPEG) read by Claude: each food with its grams and what it
+    /// adds up to. The server doesn't keep the photo. Nil when signed out, offline or it can't read it.
+    static func meal(_ jpeg: Data) async -> [JSON]? {
+        guard isReachable else { return nil }
+        let body: JSON = ["image": jpeg.base64EncodedString(), "media_type": "image/jpeg"]
+        guard let reply = try? await APIClient.shared.send("POST", "/v1/care/meal", body),
+              let items = reply["items"] as? [JSON] else { return nil }
+        return items
+    }
+
     private static func text(_ path: String, _ body: JSON, key: String) async -> String? {
         guard isReachable, let reply = try? await APIClient.shared.send("POST", path, body),
               let text = (reply[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }

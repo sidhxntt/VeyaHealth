@@ -81,3 +81,35 @@ async def test_rate_limit(client: AsyncClient, user: dict, llm: RecordingLLM, mo
     monkeypatch.setattr(get_settings(), "care_requests_per_minute", 2)
     codes = [(await client.post("/v1/care/answer", json={"question": "hi"}, headers=bearer(user))).status_code for _ in range(3)]
     assert codes == [200, 200, 429]
+
+
+class SeeingLLM(RecordingLLM):
+    async def see(self, system: str, prompt: str, image_b64: str, media_type: str, max_tokens: int = 900) -> str:
+        self.system = system
+        return (
+            '```json {"items": [{"name": "Dal tadka", "grams": 150, "calories": 120, "protein": 6, "carbs": 15, "fat": 4},'
+            ' {"name": "Roti", "grams": 70, "calories": 180, "protein": 6, "carbs": 35, "fat": 2},'
+            ' {"name": "", "grams": 10, "calories": 5}, {"name": "Too big", "grams": 99999, "calories": 1}]} ```'
+        )
+
+
+JPEG = "/9j/" + "A" * 200  # base64 of bytes that start with FF D8 FF
+
+
+async def test_meal_photo_lists_foods_and_drops_bad_rows(client: AsyncClient, user: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(care_routes, "get_llm", lambda: SeeingLLM())
+    response = await client.post("/v1/care/meal", json={"image": JPEG}, headers=bearer(user))
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert [item["name"] for item in items] == ["Dal tadka", "Roti"]
+    assert items[1]["calories"] == 180 and items[0]["sodium"] == 0
+
+
+async def test_meal_photo_refuses_what_isnt_a_picture(client: AsyncClient, user: dict) -> None:
+    response = await client.post("/v1/care/meal", json={"image": "aGVsbG8gd29ybGQ=" * 10}, headers=bearer(user))
+    assert response.status_code == 422
+
+
+async def test_meal_photo_offline_finds_nothing(client: AsyncClient, user: dict) -> None:
+    response = await client.post("/v1/care/meal", json={"image": JPEG}, headers=bearer(user))
+    assert response.status_code == 200 and response.json()["items"] == []

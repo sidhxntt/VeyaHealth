@@ -5,7 +5,7 @@ import SwiftUI
 /// The guided setup after "Care+ Setting" or "Manual Setting": choose areas, then
 /// one page per area. Care+ Setting: pick from Care+'s suggestions. Manual
 /// Setting: build your own with the custom goal form, as many as you like.
-/// Shared by Personal Goals and Checks and Personal Workout Plans.
+/// Shared by Personal Goals and Checks and Fitness Goals and Checks.
 struct GoalSetupFlow: View {
     let program: GoalProgram
     let mode: GoalSetupMode
@@ -196,7 +196,7 @@ struct GoalSetupFlow: View {
                         words: [areas.contains(area) ? "Picked" : "Tap Pick to add"],
                         drawing: Self.drawing(for: area),
                         ground: .from([areaTint(area).light, areaTint(area).base]),
-                        value: Self.value(for: area),
+                        value: 0,
                         front: front,
                         picked: areas.contains(area)
                     )
@@ -233,25 +233,24 @@ struct GoalSetupFlow: View {
         Theme.Depth.palette[(program.areas.firstIndex(of: area) ?? 0) % Theme.Depth.palette.count]
     }
 
-    /// Each area's Tonic drawing: a ring for sleep, a waveform for fatigue, waves for the heart and the
-    /// mind, a week of dots for doses and Men's Health, bubbles for symptoms, a slider for labs.
+    /// Each area's own 3D illustration (client/scripts/fitness-art; see DESIGN.md › Illustrations).
     private static func drawing(for area: TrackArea) -> ToolTile.Drawing {
         switch area {
-        case .sleep, .womensHealth: .ring
-        case .fatigue, .leanBulking: .bars
-        case .restingHeartRate, .mind, .endurance, .cardio: .wave
-        case .medicationTiming, .mensHealth: .dots
-        case .symptoms, .bodyRecomposition: .bubbles
-        case .labs, .fatLoss, .weightGain: .slider
-        }
-    }
-
-    private static func value(for area: TrackArea) -> Double {
-        switch area {
-        case .sleep, .womensHealth: 0.75
-        case .medicationTiming, .mensHealth: 5.0 / 7
-        case .labs, .fatLoss, .weightGain: 0.6
-        default: 0
+        case .sleep: .art("AreaSleep")
+        case .fatigue: .art("AreaFatigue")
+        case .restingHeartRate: .art("AreaRestingHeart")
+        case .medicationTiming: .art("AreaMedicationTiming")
+        case .symptoms: .art("AreaSymptoms")
+        case .labs: .art("AreaLabs")
+        case .mind: .art("AreaMind")
+        case .womensHealth: .art("AreaWomensHealth")
+        case .mensHealth: .art("AreaMensHealth")
+        case .fatLoss: .art("AreaFatLoss")
+        case .weightGain: .art("AreaWeightGain")
+        case .bodyRecomposition: .art("AreaBodyRecomposition")
+        case .leanBulking: .art("AreaLeanBulking")
+        case .endurance: .art("AreaEndurance")
+        case .cardio: .art("AreaCardio")
         }
     }
 

@@ -17,13 +17,14 @@ from app.config import get_settings
 from app.db import SessionLocal, engine
 from app.models import Document, DocumentStatus, Identity, Record, User
 from app.models.record import record_seq
-from app.seed import metrics, pages
+from app.seed import fitness, metrics, pages
 from app.services import storage
 
 DATA = Path(__file__).with_name("demo.json")
 # The dates the app writes: "2026-11-15T18:30:00.000Z".
 ISO = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
-# Kinds the seed works out itself rather than reading from demo.json.
+# Kinds the seed works out itself rather than reading from demo.json. (My Fitness's generated records are
+# told apart by their ids: see `fitness.py`.)
 GENERATED = {"metric_day", "metrics"}
 
 
@@ -151,12 +152,46 @@ async def seed(reset: bool) -> None:
             if record["kind"] == "medical_document" and record["payload"].get("pageCount", 0) > 0:
                 await _page(session, user.id, record, patient)
 
+        # My Fitness: food, weigh-ins, workouts, fitness goals and challenges, and My Fitness on in the profile.
+        added += await _fitness(session, user.id, replace=reset)
+
         # Watch numbers: every day in the window, and today's detail.
         for day in metrics.days_around(today):
             added += await _upsert(session, user.id, "metric_day", day.isoformat(), metrics.day_values(day), replace=reset)
         added += await _upsert(session, user.id, "metrics", "today", metrics.TODAY, replace=True)
         await session.commit()
     print(f"Seeded {account['email']}: {added} records written ({'reset' if reset else 'missing ones only'}), dates moved {days} days.")
+
+
+async def _fitness(session: AsyncSession, user_id: uuid.UUID, *, replace: bool) -> int:
+    """My Fitness's generated records, then the profile and settings with My Fitness filled in where they're
+    missing (what's already there is kept)."""
+    today = fitness.today()
+    added = 0
+    for kind, client_id, payload in fitness.records(today):
+        added += await _upsert(session, user_id, kind, client_id, payload, replace=replace)
+    for kind, merge in (("profile", fitness.profile), ("setting", fitness.settings)):
+        current = await session.scalar(
+            select(Record).where(Record.user_id == user_id, Record.kind == kind, Record.client_id == "me", Record.deleted.is_(False))
+        )
+        before = current.payload if current is not None else None
+        after = merge(before, today)
+        if after != before:
+            added += await _upsert(session, user_id, kind, "me", after, replace=True)
+    return added
+
+
+async def seed_fitness() -> None:
+    """Writes (or rewrites) only My Fitness's generated records and fills in the profile and settings, leaving
+    everything else in the account as it is. `make seed-fitness`."""
+    email = json.loads(DATA.read_text())["account"]["email"]
+    async with SessionLocal() as session:
+        identity = await session.scalar(select(Identity).where(Identity.provider == "dev", Identity.subject == email))
+        if identity is None:
+            sys.exit(f"No {email} account. Run `make up` (or sign in from the app) first.")
+        written = await _fitness(session, identity.user_id, replace=True)
+        await session.commit()
+    print(f"Seeded My Fitness for {email}: {written} records written.")
 
 
 async def wipe() -> None:
@@ -186,6 +221,9 @@ async def export() -> None:
                 .order_by(Record.kind, Record.client_id)
             )
         ).all()
+    # My Fitness's generated records are made again by the seed: leave them out too.
+    generated = fitness.ids(fitness.today())
+    rows = [row for row in rows if row.client_id not in generated]
     data["anchor"] = datetime.now(UTC).date().isoformat()
     data["records"] = [{"kind": row.kind, "id": row.client_id, "payload": row.payload} for row in rows]
     DATA.write_text(json.dumps(data, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
@@ -198,6 +236,8 @@ async def main() -> None:
     try:
         if sys.argv[1:2] == ["export"]:
             await export()
+        elif sys.argv[1:2] == ["fitness"]:
+            await seed_fitness()
         elif sys.argv[1:2] == ["wipe"]:
             await wipe()
         else:

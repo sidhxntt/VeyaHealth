@@ -40,10 +40,11 @@ enum LegalDocument: String, Hashable, CaseIterable, Identifiable {
         switch self {
         case .privacy:
             [
-                ("What we keep", "Your symptom notes, lab reports, prescriptions, medicines and dose logs, goals, challenges and workout plans, and the profile details you enter (name, date of birth, height, weight, blood group)."),
+                ("What we keep", "Your symptom notes, lab reports, prescriptions, medicines and dose logs, goals, challenges and workout plans, food and weight logs, and the profile details you enter (name, date of birth, height, weight, blood group)."),
                 ("Where it's kept", "On your iPhone, in VeyaWell's own storage, and on VeyaWell's servers so your account can be restored on a new iPhone. Records and scanned pages are encrypted before they're stored on our servers. The servers can read them, to read your scans and answer Care+ questions; it isn't end-to-end encryption."),
                 ("Care+ and Apple Intelligence", "With Apple Intelligence, Care+ writes answers and suggestions on your iPhone. Without it, your question and a summary of your Health Profile go to VeyaWell's servers, which write the answer with an AI model (Anthropic's Claude). VeyaWell's servers don't keep the conversation. Scans are read the same way when your iPhone can't read them itself. VeyaWell doesn't use your records to train models."),
                 ("Daily Metrics", "When you connect Apple Health or a watch, VeyaWell reads sleep, steps and heart rate with your permission. You can turn this off in Settings at any time."),
+                ("My Fitness", "Food and weigh-ins you log are kept like your other records. A barcode you scan is looked up on Open Food Facts; only the number is sent. A meal photo is read on your iPhone first; if it needs more, it goes to VeyaWell's servers, is read with Anthropic's Claude and isn't kept. With Apple Health turned on in My Fitness, VeyaWell saves your food and weigh-ins there and reads food and weigh-ins from your other apps. You can turn it off at any time."),
                 ("Notifications", "Reminders for medicines and challenges are scheduled on your iPhone. You can turn them off per medicine, or for the whole app in Settings."),
                 ("Your choices", "You can edit or delete any record, and delete all your data from Profile › Delete all my data, here and on our servers. Delete account removes your account and everything in it from our servers. Deleting the app only removes this iPhone's copy."),
                 ("Children", "VeyaWell is meant for adults. It isn't designed for children under 16."),
@@ -64,6 +65,7 @@ enum LegalDocument: String, Hashable, CaseIterable, Identifiable {
                 ("Not a doctor", "Care+ answers, health scores, connections, trends and suggested goals are general information based on your records. They can be wrong or incomplete."),
                 ("Medicines", "Never start, stop or change a medicine or dose because of something in VeyaWell. Ask your doctor or pharmacist."),
                 ("Exercise", "Workout plans are general. Check with your doctor before starting a new exercise plan, especially with a health condition, and stop if anything hurts or you feel unwell."),
+                ("Food and calories", "Calories and nutrients are estimates, from USDA data, standard recipes, product labels or photos. Targets are general. If you have a condition such as diabetes, kidney disease or an eating disorder, agree your targets with your doctor or dietitian."),
                 ("Emergencies", "If you have chest pain, trouble breathing, fainting, confusion or any other urgent symptom, call your local emergency number right away."),
                 ("Sample data", "While VeyaWell is in development, some screens show sample data, including sleep, steps and heart rate, until a device is connected."),
             ]
@@ -72,7 +74,8 @@ enum LegalDocument: String, Hashable, CaseIterable, Identifiable {
                 ("Adding a report or prescription", "Open Lab Reports or Prescriptions from Home and tap Upload. Scan it, or pick a photo or file. Care+ reads it on your iPhone, or on VeyaWell's servers when your iPhone can't."),
                 ("Asking Care+", "Tap Ask Care+ on My Health, or Ask Care+ on any insight. Care+ answers with your whole Health Profile and shows which records it used."),
                 ("Medicine reminders", "Add a medicine in Medicines Reminder Logging and turn reminders on. Allow notifications when asked."),
-                ("Your workout plan", "Open Personal Workout Plans and tap Build my plan. Use Adjust to change your answers or delete the plan."),
+                ("Your workout plan", "Turn on My Fitness in Profile, switch My Health to My Fitness, and open Personal Workout Plans. Tap Build my plan; use Adjust to change your answers or delete the plan."),
+                ("Logging food", "In My Fitness, open Food and Calories and tap + on a meal. Search for it, scan a barcode, snap your plate or add the calories yourself."),
                 ("Deleting data", "Long-press most cards to delete them, or use Profile › Delete all my data to start fresh."),
                 ("Still stuck?", "Tell us what happened from the App Store page, and include your iOS version."),
             ]

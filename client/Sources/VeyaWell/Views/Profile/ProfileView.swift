@@ -31,8 +31,9 @@ struct ProfileWatch: DynamicProperty {
     @AppStorage("cycle.version") private var cycle = 0
     @AppStorage("mens.version") private var mens = 0
     @AppStorage("mind.version") private var mind = 0
+    @AppStorage("fitness.version") private var fitness = 0
 
-    var stamp: String { "\(details.count)-\(details.hashValue)-\(height)-\(weight)-\(gender)-\(cycle)-\(mens)-\(mind)" }
+    var stamp: String { "\(details.count)-\(details.hashValue)-\(height)-\(weight)-\(gender)-\(cycle)-\(mens)-\(mind)-\(fitness)" }
 }
 
 /// Where the profile lives (`UserDefaults`, via `@AppStorage`).
@@ -117,6 +118,20 @@ struct ProfileView: View {
             : "Turn on to add men's health to goals, plans, challenges, medicines and lab ranges"
     }
 
+    /// My Fitness: off unless turned on (here or in onboarding). See DESIGN.md › My Fitness.
+    private var fitnessMode: Binding<Bool> {
+        Binding(
+            get: { UserProfile.resolvedDetails(detailsJSON, gender: genderRaw).fitnessOn ?? false },
+            set: { value in
+                var details = UserProfile.resolvedDetails(detailsJSON, gender: genderRaw)
+                details.fitnessOn = value
+                withAnimation(.snappy) { detailsJSON = details.json }
+            }
+        )
+    }
+
+    @State private var fitnessSettings = false
+
     private var womenFriendlyDetail: String {
         womenFriendly.wrappedValue
             ? "Women's health goals, checks, plans, challenges, medicines and lab ranges across the app"
@@ -172,6 +187,14 @@ struct ProfileView: View {
                         toggleRow("heart.circle.fill", tint: CyclePhase.menstrual.color, title: "Women-friendly", detail: womenFriendlyDetail, isOn: womenFriendly)
                         divider
                         toggleRow("figure.stand", tint: MenStyle.accent, title: "Men-friendly", detail: menFriendlyDetail, isOn: menFriendly)
+                        divider
+                        toggleRow("figure.run", tint: FitnessStyle.accent, title: "My Fitness", detail: fitnessMode.wrappedValue ? "Workouts, food, weight and activity, next to My Health" : "Turn on for workouts, food and calories, weight and activity", isOn: fitnessMode)
+                        if fitnessMode.wrappedValue {
+                            divider
+                            row("target", tint: FitnessStyle.accent, title: "Fitness goal and targets", detail: "Goal, goal weight, calories, protein and Apple Health", value: (UserProfile.resolvedDetails(detailsJSON, gender: genderRaw).fitnessGoal ?? .keepFit).title) {
+                                fitnessSettings = true
+                            }
+                        }
                         divider
                         toggleRow("applewatch", tint: Theme.Card.metrics, title: "Apple Health and watch", detail: "Sleep, steps and heart rate in Daily Metrics", isOn: $watchConnected)
                         divider
@@ -251,6 +274,12 @@ struct ProfileView: View {
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(32)
         }
+        .sheet(isPresented: $fitnessSettings) {
+            FitnessSettingsSheet()
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .presentationCornerRadius(32)
+        }
         .sheet(item: $editing) { tab in
             ProfileEditSheet(tab: tab)
                 .presentationDetents([.large])
@@ -260,7 +289,7 @@ struct ProfileView: View {
         .confirmationDialog("Delete all your data?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete everything", role: .destructive) { deleteEverything(signOut: false) }
         } message: {
-            Text("Every note, report, prescription, medicine, goal, challenge and workout plan is removed from this iPhone and your account, along with your profile details. You stay signed in. This can't be undone.")
+            Text("Every note, report, prescription, medicine, goal, challenge, workout plan and food and weight log is removed from this iPhone and your account, along with your profile details. You stay signed in. This can't be undone.")
         }
         .confirmationDialog("Sign out of VeyaWell?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive, action: onSignOut)
@@ -578,6 +607,9 @@ struct ProfileView: View {
         try? context.delete(model: CycleEntry.self)
         try? context.delete(model: MensLog.self)
         try? context.delete(model: MindLog.self)
+        try? context.delete(model: FoodEntry.self)
+        try? context.delete(model: WeightEntry.self)
+        try? context.delete(model: FoodRecipe.self)
         try? context.delete(model: GoalLog.self)
         try? context.delete(model: PersonalGoal.self)
         try? context.delete(model: SymptomNote.self)
@@ -587,7 +619,7 @@ struct ProfileView: View {
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         CareTakes.shared.clear()
         let defaults = UserDefaults.standard
-        for key in [ProfileKeys.name, ProfileKeys.gender, ProfileKeys.birthday, ProfileKeys.heightCm, ProfileKeys.weightKg, ProfileKeys.bloodGroup, ProfileKeys.watchConnected, HealthDetails.key, "healthCard.finish", NotificationPrefs.earlyKey, NotificationPrefs.morningMinuteKey, NotificationPrefs.soundKey, "onboarding.done", AppLock.key, "cycle.summary", "mens.summary", "mind.summary", MoodBoosters.key] + NotificationPrefs.Kind.allCases.map(\.key) {
+        for key in [ProfileKeys.name, ProfileKeys.gender, ProfileKeys.birthday, ProfileKeys.heightCm, ProfileKeys.weightKg, ProfileKeys.bloodGroup, ProfileKeys.watchConnected, HealthDetails.key, "healthCard.finish", NotificationPrefs.earlyKey, NotificationPrefs.morningMinuteKey, NotificationPrefs.soundKey, "onboarding.done", AppLock.key, "cycle.summary", "mens.summary", "mind.summary", "fitness.summary", MoodBoosters.key, FoodFavourites.key, FitnessHealth.key] + NotificationPrefs.Kind.allCases.map(\.key) {
             defaults.removeObject(forKey: key)
         }
         clearedCare = false

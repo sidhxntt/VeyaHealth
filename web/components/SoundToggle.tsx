@@ -165,6 +165,5 @@ const css = `
 .snd:active::before{transform:scale(.92)}
 .snd:focus-visible{outline:2px solid #f3f7f8;outline-offset:2px;border-radius:50%}
 .snd svg{position:relative;width:18px;height:18px}
-/* on a phone it sits above the hero's bottom strip instead of over its words */
-@media (max-width:640px){.snd{bottom:max(76px,calc(env(safe-area-inset-bottom) + 60px))}}
+/* on a phone too it stays in the bottom-right corner; the hero's bottom strip ends short of it (Auge.tsx, .aug-foot) */
 `;

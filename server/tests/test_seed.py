@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 
 from app.db import SessionLocal
 from app.models import Document, Record
-from app.seed import metrics
+from app.seed import fitness, metrics
 from app.seed.__main__ import DATA, seed, shift, wipe
 from tests.conftest import bearer
 
@@ -65,6 +65,8 @@ async def test_seed_gives_the_demo_account_everything(client: AsyncClient) -> No
     expected: dict[str, int] = {}
     for record in DEMO["records"]:
         expected[record["kind"]] = expected.get(record["kind"], 0) + 1
+    for kind, _, _ in fitness.records(fitness.today()):
+        expected[kind] = expected.get(kind, 0) + 1
     for kind, count in expected.items():
         assert kinds[kind] == count, kind
     assert kinds["metric_day"] == metrics.DAYS_BACK + metrics.DAYS_AHEAD + 1
@@ -135,3 +137,32 @@ async def test_wipe_empties_the_account_and_reset_refills_it(client: AsyncClient
     changes = await _pull_all(client, tokens)
     note = next(r for r in DEMO["records"] if r["kind"] == "symptom_note")
     assert next(c for c in changes if c["id"] == note["id"])["deleted"] is False
+
+
+def test_fitness_days_look_real_and_stay_the_same() -> None:
+    records = fitness.records(date(2026, 11, 29))
+    days: dict[str, float] = {}
+    for kind, _, payload in records:
+        if kind == "food_entry":
+            days[payload["day"][:10]] = days.get(payload["day"][:10], 0) + payload["calories"]
+    assert 140 <= len(days) <= fitness.DAYS_BACK
+    assert 1500 < sum(days.values()) / len(days) < 2000
+    assert len({client_id for _, client_id, _ in records}) == len(records)
+    # Seeding again gives the same records, so only new days are added.
+    assert fitness.records(date(2026, 11, 29)) == records
+    # Every workout log points at a seeded plan, every challenge log at a seeded challenge.
+    plans = {client_id for kind, client_id, _ in records if kind == "workout_plan"}
+    challenges = {client_id for kind, client_id, _ in records if kind == "personal_challenge"}
+    assert all(p["plan"] in plans for kind, _, p in records if kind == "workout_log")
+    assert all(p["challenge"] in challenges for kind, _, p in records if kind == "challenge_log")
+
+
+def test_fitness_profile_keeps_what_is_there() -> None:
+    merged = fitness.profile(
+        {"profile.name": "Sid", "profile.weightKg": 70.0, "profile.details": json.dumps({"diet": "vegan"})}, date(2026, 11, 29)
+    )
+    details = json.loads(merged["profile.details"])
+    assert merged["profile.name"] == "Sid" and merged["profile.weightKg"] == 70.0
+    assert details["diet"] == "vegan" and details["fitnessOn"] is True and details["fitnessGoal"] == "loseFat"
+    assert "diet.plan" in fitness.settings({}, date(2026, 11, 29))
+    assert fitness.settings({"diet.plan": "{}"}, date(2026, 11, 29))["diet.plan"] == "{}"

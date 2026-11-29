@@ -9,7 +9,7 @@
 // over the night (the design's white ground), the name behind him (VEYAWELL in the app's purple) goes from ghost to
 // solid. The hero's words are the splash's white. Every number on the page is true of the app; no ratings, logos
 // or testimonials. The sheet's sections are rewritten for the app and three are added (Inside, How it works,
-// Privacy, FAQ); the accent is My Health's purple (#A792EF, deep #5E4BB0), the visor's amber kept for its ember
+// Privacy, FAQ, and My Fitness: everything about food, training and weight, in one section); the accent is My Health's purple (#A792EF, deep #5E4BB0), the visor's amber kept for its ember
 // and the closing glint. Layout, type scale and every motion constant are the design's.
 
 /**
@@ -172,7 +172,6 @@ const SOURCES: { title: string; line: string; via: string; art: string }[] = [
   { title: "Medicines", line: "Every dose you take or skip, straight from your reminders.", via: "Log", art: "/art/medicine.json" },
   { title: "Vitals", line: "Heart rate and resting heart rate, and the readings you add yourself.", via: "Apple Health · Log", art: "/art/vitals.json" },
   { title: "Sleep", line: "How long and how steady, every night.", via: "Apple Health", art: "/art/sleep.webp" },
-  { title: "Steps and activity", line: "Steps, active energy and workouts through the day.", via: "Apple Health", art: "/art/activity.json" },
   { title: "Symptoms", line: "Notes in your own words: what, when and how bad.", via: "Log", art: "/art/symptoms.webp" },
   { title: "Apple Health", line: "Connect once and your sleep, steps and heart keep coming in by themselves.", via: "Connect", art: "/art/apple-health.json" },
 ];
@@ -186,20 +185,52 @@ const STEPS: [string, string][] = [
 
 /* the rest of the app, on the depth cards of My Health's board: its title as the app sets it, what it is, a live line
    (sample), its tint [colour, the lighter shade its gradient starts from] */
-const MORE: { title: string; text: string; line: string; tint: [string, string] }[] = [
-  { title: "Women’s\nHealth", text: "Cycle, pregnancy, after birth and menopause, whichever fits you.", line: "Day 12 · follicular", tint: ["#e76f8a", "#f4a7b9"] },
-  { title: "Men’s\nHealth", text: "Heart, prostate and the screening checks for your age.", line: "2 screenings due", tint: ["#3a6fc4", "#8db2ec"] },
-  { title: "Mind", text: "Breathe, ground, check a thought, wind down, sleep sounds and Panic SOS.", line: "7 calm tools", tint: ["#2e9c8f", "#8ed3c7"] },
+const MORE: { title: string; text: string; line: string; tint: [string, string]; art?: string }[] = [
+  { title: "Women’s\nHealth", text: "Cycle, pregnancy, after birth and menopause, whichever fits you.", line: "Day 12 · follicular", tint: ["#e76f8a", "#f4a7b9"], art: "/art/health/AreaWomensHealth.json" },
+  { title: "Men’s\nHealth", text: "Heart, prostate and the screening checks for your age.", line: "2 screenings due", tint: ["#3a6fc4", "#8db2ec"], art: "/art/health/AreaMensHealth.json" },
+  { title: "Mind", text: "Breathe, ground, check a thought, wind down, sleep sounds and Panic SOS.", line: "7 calm tools", tint: ["#2e9c8f", "#8ed3c7"], art: "/art/health/AreaMind.json" },
   { title: "Water", text: "A glass at a tap, through the day, toward your own goal.", line: "6 of 8 glasses", tint: ["#2f8fd6", "#8cc8f2"] },
-  { title: "Medicines\nReminder\nLogging", text: "Reminders on time, and every dose taken or skipped in a tap.", line: "Next: 9:00 pm", tint: ["#c18d61", "#d6ae8a"] },
-  { title: "Personal\nChallenges", text: "Quit smoking, cut alcohol, a digital detox or your own. One streak at a time, with rewards.", line: "Quit smoking · day 12", tint: ["#ef8ab8", "#f6b6d3"] },
-  { title: "Personal\nGoals and\nChecks", text: "Goals for weight, sugar, blood pressure and more, with the checks that go with them.", line: "3 set · 2 areas", tint: ["#f1a25f", "#f7c08d"] },
-  { title: "Personal\nWorkout\nPlans", text: "A plan built from your answers, a week at a time.", line: "Week 2 · 1/3 this week", tint: ["#95b261", "#b9cf8c"] },
-  { title: "Daily\nMetrics", text: "Sleep, steps, heart and vitals from Apple Health, told as a short story each morning.", line: "7,412 steps today", tint: ["#367bc6", "#6fa8e0"] },
-  { title: "Symptom\nNotes", text: "Write it down the way you’d tell a doctor, on a note of your own.", line: "8 notes this month", tint: ["#d9a441", "#f0cf7f"] },
+  { title: "Medicines\nReminder\nLogging", text: "Reminders on time, and every dose taken or skipped in a tap.", line: "Next: 9:00 pm", tint: ["#c18d61", "#d6ae8a"], art: "/art/health/AreaMedicationTiming.json" },
+  { title: "Personal\nChallenges", text: "Quit smoking, cut alcohol, a digital detox or your own. One streak at a time, with rewards.", line: "Quit smoking · day 12", tint: ["#ef8ab8", "#f6b6d3"], art: "/art/health/QuitSmoking.json" },
+  { title: "Personal\nGoals and\nChecks", text: "Goals for sleep, energy, resting heart rate, labs and more, with the checks that go with them.", line: "3 set · 2 areas", tint: ["#f1a25f", "#f7c08d"], art: "/art/health/AreaSleep.json" },
+  { title: "Daily\nMetrics", text: "Sleep, steps, heart and vitals from Apple Health, told as a short story each morning.", line: "7,412 steps today", tint: ["#367bc6", "#6fa8e0"], art: "/art/health/AreaRestingHeart.json" },
+  { title: "Symptom\nNotes", text: "Write it down the way you’d tell a doctor, on a note of your own.", line: "8 notes this month", tint: ["#d9a441", "#f0cf7f"], art: "/art/health/AreaSymptoms.json" },
   { title: "Today at\na Glance", text: "Doses, workouts, check-ins and what’s left, on one screen.", line: "4 left today", tint: ["#a792ef", "#c4b6f6"] },
   { title: "History\nand Reports", text: "Your score week by week and month by month, and a PDF for your doctor.", line: "Report ready", tint: ["#6d55c9", "#b3a2f2"] },
 ];
+
+/* My Fitness: the second board the app adds next to My Health (turned on in Profile or onboarding), on its own
+   section so nothing in My Health is said twice. Everything here is the app's: its diet plans and their plates (the
+   app's 3D renders), the board's cards as the app titles and tints them (Theme.Depth's fitness colours, never used on
+   My Health's board), a sample line each, and the app's own 3D art (Lottie) for each. */
+const PLATES: { title: string; line: string; goal: string; art: string; tint: [string, string] }[] = [
+  { title: "Balanced Thali", line: "Dal, sabzi, roti or rice and curd at every main meal, in the right amounts.", goal: "Stay fit", art: "/art/fitness/plate-thali.webp", tint: ["#D9961C", "#F1C463"] },
+  { title: "High-Protein", line: "Paneer, eggs, dal and curd at every meal, for muscle that grows.", goal: "Build muscle", art: "/art/fitness/plate-protein.webp", tint: ["#5A57D1", "#9896EE"] },
+  { title: "Lean Plate", line: "Big plates of veg and protein, lighter on rice and roti, for steady fat loss.", goal: "Lose fat", art: "/art/fitness/plate-lean.webp", tint: ["#6FA83A", "#A9D27A"] },
+  { title: "Endurance Fuel", line: "More rice, oats and fruit to keep long sessions going.", goal: "Build stamina", art: "/art/fitness/plate-fuel.webp", tint: ["#1E9AB5", "#6FCBE0"] },
+];
+const FOOD: [string, string][] = [
+  ["8,493 foods", "Indian dishes and everyday foods, from USDA FoodData Central and standard recipes."],
+  ["A barcode or a photo", "Scan a packet, snap your plate, or add quick calories."],
+  ["Your own recipes", "Add what goes into the pot once, then log a bowl of it."],
+  ["A target that fits you", "Calories, protein, carbs and fat for your goal, following what your watch says you burn."],
+];
+const FIT: { title: string; text: string; line: string; art: string; tint: [string, string] }[] = [
+  { title: "Personal\nWorkout\nPlans", text: "A plan built from your answers, a week at a time.", line: "Week 2 · 1/3 this week", art: "/art/fitness/AreaLeanBulking.json", tint: ["#6FA83A", "#A9D27A"] },
+  { title: "Weight\nand Body", text: "Weigh-ins by day and time, and a trend line that smooths out the water on the way to your goal.", line: "78.2 kg · −0.4 this week", art: "/art/fitness/AreaWeightGain.json", tint: ["#5A57D1", "#9896EE"] },
+  { title: "Fitness\nGoals and\nChecks", text: "Fat loss, weight gain, recomposition, lean bulking, endurance or cardio. Let Care+ suggest them, or pick your own.", line: "3 set · 2 areas", art: "/art/fitness/AreaBodyRecomposition.json", tint: ["#D9961C", "#F1C463"] },
+  { title: "Activity", text: "Steps, active calories and workouts from your watch, through Apple Health.", line: "8,950 steps · 412 kcal", art: "/art/activity.json", tint: ["#1E9AB5", "#6FCBE0"] },
+];
+const FIT_CHALLENGES: { title: string; days: number; art: string }[] = [
+  { title: "Log Every Meal", days: 14, art: "/art/fitness/LogEveryMeal.json" },
+  { title: "No Added Sugar", days: 21, art: "/art/fitness/NoAddedSugar.json" },
+  { title: "No Fried Food", days: 14, art: "/art/fitness/NoFriedFood.json" },
+  { title: "Kitchen Closed After 9", days: 14, art: "/art/fitness/KitchenClosed.json" },
+  { title: "Push-Up Ladder", days: 30, art: "/art/fitness/PushUpLadder.json" },
+];
+/* two weeks of calories against the plan's aim (sample), for the history card */
+const KCAL = [1810, 1920, 1700, 2050, 1880, 1990, 2240, 1760, 1840, 1950, 1690, 2010, 1900, 1820];
+const AIM = 1950;
 
 /* what Care+ does, beside the talk box */
 const CARE: [string, string][] = [
@@ -269,6 +300,7 @@ const FAQ: [string, string][] = [
   ["Does it work offline?", "Mostly. Your score, connections, reminders and the Mind tools all work without a connection. Reading a new scan and Care+ need one, unless your iPhone does them itself with Apple Intelligence."],
   ["Do I need Apple Intelligence?", "No. With it, Care+ answers and reads scans on your iPhone. Without it, they’re done on VeyaWell’s servers, and everything else works the same."],
   ["Is it for women’s and men’s health too?", "Both: cycle, pregnancy, after birth and menopause, or heart, prostate and the screening checks for your age. Turn on what fits you."],
+  ["Does it count calories and workouts?", "Yes, with My Fitness on. Log food from 8,493 foods, a barcode or a photo of your plate, follow a diet plan made for your goal, and keep your workout plan, weigh-ins, steps and fitness challenges on a board of their own. Turn it on or off any time in Profile."],
   ["Who can see my data?", "Your records belong to your account. They’re encrypted on our servers, which read them only to read your scans and answer Care+, nothing about your health is logged, and they aren’t used to train AI models. Lock the app with Face ID, and delete everything from Profile any time."],
   ["Is VeyaWell a doctor?", "No. It helps you understand your records and know what to ask your doctor. It doesn’t diagnose or change your medicines. If something feels urgent, call your local emergency number."],
 ];
@@ -383,7 +415,7 @@ const Lock = ({ i }: { i: number }) => (
     {i === 7 && <><path d="M12 4.5a4 4 0 1 1 0 8 4 4 0 0 1 0-8ZM5 20a7 7 0 0 1 14 0" /><path d="M17.5 4.5l2-1.5M19 8h2.5" /></>}
   </svg>
 );
-const NAV: [string, string][] = [["Home", "top"], ["Sources", "inside"], ["Health Profile", "profile"], ["Care+", "care"], ["More", "more"], ["Privacy", "privacy"], ["Questions", "faq"]];
+const NAV: [string, string][] = [["Home", "top"], ["Sources", "inside"], ["Health Profile", "profile"], ["Care+", "care"], ["My Fitness", "fitness"], ["More", "more"], ["Privacy", "privacy"], ["Questions", "faq"]];
 /* small drawn glyphs for the partners' names (invented marks) */
 const GLYPHS = [
   <path key="0" d="M2 12 8 3l6 9H2Z" />,
@@ -476,8 +508,10 @@ export default function Auge({
   const live = useRef({ pace, lift, autoplay, sound });
   live.current = { pace, lift, autoplay, sound };
   /* what is on screen, and when a hand last touched each part (the self-play waits 6 s after it) */
-  const seen = useRef({ hero: true, about: false, pills: false, works: false });
-  const held = useRef({ slide: -1e9, pills: -1e9, works: -1e9 });
+  /* My Fitness's diet plans: which plate is on (a running count, like the pills) */
+  const [plate, setPlate] = useState(0);
+  const seen = useRef({ hero: true, about: false, pills: false, works: false, fit: false });
+  const held = useRef({ slide: -1e9, pills: -1e9, works: -1e9, plate: -1e9 });
   const resetHero = useRef<() => void>(() => {});
 
   /* ---- sound: one small tick, made in the browser; silent before a gesture and when the page is muted ---- */
@@ -654,7 +688,7 @@ export default function Auge({
     setArmed(true);
     const io = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { e.target.classList.add("aug-in"); io.unobserve(e.target); } }, { root: base, threshold: 0.12 });
     rv.forEach((n) => io.observe(n));
-    const parts: [string, "about" | "pills" | "works"][] = [[".aug-about", "about"], [".aug-pills", "pills"], [".aug-works", "works"]];
+    const parts: [string, "about" | "pills" | "works" | "fit"][] = [[".aug-about", "about"], [".aug-pills", "pills"], [".aug-works", "works"], [".aug-fit-room", "fit"]];
     const io2 = new IntersectionObserver((es) => {
       for (const e of es) { const p = parts.find(([s]) => e.target.matches(s)); if (p) seen.current[p[1]] = e.isIntersecting; }
     }, { root: base, threshold: 0.3 });
@@ -674,6 +708,7 @@ export default function Auge({
       if (n % 17 === 0 && S.hero && now - H.slide > 6000) setSlide((v) => v + 1);
       if (n % 12 === 0 && S.pills && now - H.pills > 6000) setSet((v) => v + 1);
       if (n % 19 === 0 && S.works && now - H.works > 6000) setWork((v) => v + 1);
+      if (n % 23 === 0 && S.fit && now - H.plate > 8000) setPlate((v) => v + 1);
     }, 200);
     return () => window.clearInterval(id);
   }, [autoplay]);
@@ -815,6 +850,8 @@ export default function Auge({
   const nextSet = (d: number) => { held.current.pills = performance.now(); setSet((v) => v + d + words.length * 8); tick(1500); };
   const nextWork = (d: number) => { held.current.works = performance.now(); setWork((v) => v + d + works.length * 8); tick(1150); };
   const nextSlide = (d: number) => { held.current.slide = performance.now(); setSlide((v) => v + d + slides.length * 8); tick(1700); };
+  const nextPlate = (d: number) => { held.current.plate = performance.now(); setPlate((v) => v + d + PLATES.length * 8); tick(1300); };
+  const pickPlate = (i: number) => { held.current.plate = performance.now(); setPlate((v) => v - (((v % PLATES.length) + PLATES.length) % PLATES.length) + i + PLATES.length * 8); tick(1300); };
   const keys = (fn: (d: number) => void) => (e: RKeyboardEvent) => {
     if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); fn(1); }
     if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); fn(-1); }
@@ -823,6 +860,7 @@ export default function Auge({
   const NW = Math.max(1, words.length), NK = Math.max(1, works.length), NS = Math.max(1, slides.length);
   const wAt = ((work % NK) + NK) % NK, sAt = ((slide % NS) + NS) % NS;
   const col = (i: number) => words.map((s) => s[i]);
+  const NP = PLATES.length, pAt = ((plate % NP) + NP) % NP;
 
   return (
     <div ref={root} className={`aug-root${flow ? " aug-flow" : ""}${armed ? " aug-armed" : ""}`}>
@@ -1004,6 +1042,101 @@ export default function Auge({
             </div>
           </section>
 
+          {/* My Fitness: the board the app adds next to My Health. Everything about food, training and weight is here and
+              only here: the diet plans' plates (the app's renders), the board's cards with the app's 3D art, the
+              fitness challenges and the history. */}
+          <section className="aug-fit" id="fitness" data-stop="0.02" aria-label="My Fitness">
+            <div className="aug-fit-in">
+              <div className="aug-fit-h">
+                <div>
+                  <span className="aug-tag aug-rv"><TapeTag label="My Fitness" tone="#c8e3a6" side="r" look={1} delay={840} /></span>
+                  <h2 className="aug-h2 aug-rv">Food, training and weight.<br /><span>On a board of their own.</span></h2>
+                </div>
+                <div className="aug-fit-mode aug-rv">
+                  <span className="aug-fit-bar" aria-hidden="true"><i>My Health</i><i className="aug-on">My Fitness</i></span>
+                  <p>Turn on My Fitness in Profile and it sits next to My Health, a tap apart. Turn it off any time.</p>
+                </div>
+              </div>
+
+              <div className="aug-fit-food">
+                {/* the diet plans, as the app's chooser shows them: the plate in its plan's colour */}
+                <div className="aug-fit-room aug-rv">
+                  {PLATES.map((x, i) => (
+                    <span key={x.title} className={`aug-fit-bg${i === pAt ? " aug-on" : ""}`} style={{ "--b": x.tint[0], "--l": x.tint[1] } as CSSProperties} aria-hidden="true" />
+                  ))}
+                  <span className="aug-fit-for"><Stack items={PLATES.map((x) => `For: ${x.goal}`)} at={plate} /></span>
+                  <span className="aug-fit-plates" aria-hidden="true">
+                    {PLATES.map((x, i) => <img key={x.title} src={x.art} alt="" loading="lazy" draggable={false} className={i === pAt ? "aug-on" : undefined} />)}
+                  </span>
+                  <div className="aug-fit-plan" aria-live="polite">
+                    <Stack className="aug-fit-t" items={PLATES.map((x) => x.title)} at={plate} />
+                    <Stack className="aug-fit-pl" items={PLATES.map((x) => x.line)} at={plate} />
+                  </div>
+                  <div className="aug-fit-sw" role="group" aria-label="Diet plans" onKeyDown={keys(nextPlate)}>
+                    {PLATES.map((x, i) => (
+                      <button key={x.title} type="button" aria-label={x.title} aria-pressed={i === pAt} style={{ "--c": x.tint[0] } as CSSProperties} onClick={() => pickPlate(i)} />
+                    ))}
+                  </div>
+                </div>
+                <div className="aug-fit-copy">
+                  <p className="aug-fit-k aug-rv">Food and Calories</p>
+                  <h3 className="aug-fit-h3 aug-rv">Log a meal in seconds.<br /><span>Or let a diet plan set the plate.</span></h3>
+                  <p className="aug-fit-p aug-rv">Four diet plans, each made for a goal and made yours: your calories, your diet (vegetarian, eggetarian, non-veg, vegan or Jain) and three, four or five meals a day. Every portion is a real food, any of it swaps for another, and a tick logs it.</p>
+                  <ul className="aug-fit-l">
+                    {FOOD.map(([h, l], i) => (
+                      <li key={h} className="aug-rv" style={{ "--i": i } as CSSProperties}>
+                        <b>{h}</b>
+                        <span>{l}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+
+              {/* the board's cards, as the app titles and tints them, each with its 3D art */}
+              <div className="aug-fit-cards" role="list" aria-label="On the My Fitness board">
+                {FIT.map((c, i) => (
+                  <figure key={c.title} className="aug-fit-card aug-rv" role="listitem" style={{ "--i": i } as CSSProperties}>
+                    <span className="aug-fit-tile" style={{ "--b": c.tint[0], "--l": c.tint[1] } as CSSProperties}>
+                      <b>{c.title}</b>
+                      <Art src={c.art} className="aug-fit-art" />
+                      <span className="aug-fit-line">{c.line}</span>
+                    </span>
+                    <figcaption>{c.text}</figcaption>
+                  </figure>
+                ))}
+              </div>
+
+              <div className="aug-fit-more">
+                <div className="aug-fit-ch aug-rv">
+                  <b className="aug-fit-sub">Fitness Challenges</b>
+                  <p>Four tick themselves from your food log, and Push-Up Ladder adds one more push-up a day. Plus specials for men and for women.</p>
+                  <ul role="list" aria-label="Fitness challenges">
+                    {FIT_CHALLENGES.map((c) => (
+                      <li key={c.title}>
+                        <span className="aug-fit-ch-tile"><Art src={c.art} className="aug-fit-ch-art" /></span>
+                        <b>{c.title}</b>
+                        <span>{c.days} days</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="aug-fit-hist aug-rv">
+                  <b className="aug-fit-sub">Fitness history</b>
+                  <p>Your weeks of training, food and weight: charts over two weeks to six months, and a calendar you flick through a month at a time. Tap a week for its days.</p>
+                  <svg className="aug-fit-chart" viewBox="0 0 280 96" role="img" aria-label="Calories for two weeks against the plan's aim (a sample)">
+                    {KCAL.map((k, i) => {
+                      const h = (k / 2400) * 84;
+                      return <rect key={i} x={4 + i * 19.6} y={92 - h} width={12} height={h} rx={4} fill={k > AIM ? "#f2a27f" : "#EE7B4F"} />;
+                    })}
+                    <path d={`M0 ${92 - (AIM / 2400) * 84}H280`} stroke="#3D6B2C" strokeWidth="1.4" strokeDasharray="4 4" />
+                  </svg>
+                  <ul className="aug-fit-range" aria-hidden="true"><li>2 weeks</li><li className="aug-on">1 month</li><li>3 months</li><li>6 months</li></ul>
+                </div>
+              </div>
+            </div>
+          </section>
+
           {/* and much more: everything else in the app, on the depth cards of My Health's board */}
           <section className="aug-more-s" id="more" data-stop="0.02" aria-label="And much more">
             <span className="aug-tag aug-rv"><TapeTag label="And much more" tone="#f7a9c8" side="l" look={2} delay={900} /></span>
@@ -1079,7 +1212,7 @@ export default function Auge({
             <footer className="aug-footer aug-rv">
               <span>© 2026 {brand}</span>
               <span>Not a medical device. In an emergency, call your local emergency number.</span>
-              <span className="aug-footer-l"><button type="button" onClick={() => go("profile")}>Health Profile</button><button type="button" onClick={() => go("care")}>Care+</button><a href="/legal/privacy">Privacy</a><a href="/legal/terms">Terms</a><a href="/legal/help">Help</a><button type="button" onClick={() => go("faq")}>Questions</button></span>
+              <span className="aug-footer-l"><button type="button" onClick={() => go("profile")}>Health Profile</button><button type="button" onClick={() => go("care")}>Care+</button><button type="button" onClick={() => go("fitness")}>My Fitness</button><a href="/legal/privacy">Privacy</a><a href="/legal/terms">Terms</a><a href="/legal/help">Help</a><button type="button" onClick={() => go("faq")}>Questions</button></span>
             </footer>
             <div className="aug-end-w aug-rv" aria-hidden="true"><span>{brand.toUpperCase()}</span></div>
           </section>
@@ -1171,7 +1304,7 @@ const css = `
 .aug-brand{display:flex;align-items:center;gap:.9cqi}
 .aug-clay{font-size:3.1cqi}
 .aug-eyes{width:3.3cqi;margin-top:-.2cqi}
-.aug-links{position:absolute;left:50%;translate:-50% 0;display:flex;gap:2.2cqi;font-size:.94cqi;font-weight:500;letter-spacing:-.01em}
+.aug-links{position:absolute;left:50%;translate:-50% 0;display:flex;gap:1.9cqi;font-size:.94cqi;font-weight:500;letter-spacing:-.01em}
 .aug-links button{position:relative;opacity:.74;padding:.4cqi 0 !important}
 .aug-links button.aug-on{opacity:1}
 .aug-links button.aug-on::after{content:"";position:absolute;left:50%;bottom:-.5cqi;width:.34cqi;height:.34cqi;margin-left:-.17cqi;border-radius:50%;border:1.5px solid currentColor}
@@ -1412,6 +1545,68 @@ const css = `
 .aug-care-box{display:grid;place-items:center;margin-left:2cqi}
 .aug-care .tkb-root{--tkb-k:1.02 !important}
 
+/* My Fitness: on a pale green card (the app's fitness green, #4F8A3C), the diet plans' room, the board's cards in
+   their own colours, then challenges and history on white */
+.aug-fit{padding:7.4cqi 5.8cqi 7.4cqi}
+.aug-fit-in{border-radius:3cqi;padding:5.4cqi 4.6cqi 4.6cqi;background:linear-gradient(160deg,#eef6e6 0%,#f6f4ea 100%)}
+.aug-fit .aug-h2 span,.aug-fit-h3 span{color:#909b88}
+.aug-fit-h{display:flex;align-items:flex-end;justify-content:space-between;gap:4cqi}
+.aug-fit-mode{display:flex;flex-direction:column;align-items:flex-end;gap:1.1cqi;max-width:24cqi;text-align:right}
+.aug-fit-mode p{font-size:.92cqi;line-height:1.5;color:#5f6a58;letter-spacing:-.01em}
+.aug-fit-bar{display:inline-flex;padding:.35cqi;border-radius:2cqi;background:rgba(255,255,255,.78);box-shadow:inset 0 0 0 1px rgba(61,107,44,.12),0 .8cqi 1.8cqi -1cqi rgba(61,107,44,.35)}
+.aug-fit-bar i{font-style:normal;padding:.55cqi 1.2cqi;border-radius:1.6cqi;font-size:.86cqi;font-weight:600;color:#7a8572;letter-spacing:-.01em}
+.aug-fit-bar i.aug-on{background:#4F8A3C;color:#fff}
+.aug-fit-food{margin-top:3.6cqi;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:4cqi;align-items:center}
+.aug-fit-room{position:relative;aspect-ratio:1/.86;border-radius:2.6cqi;overflow:hidden;isolation:isolate;color:#fff}
+.aug-fit-bg{position:absolute;inset:0;z-index:-1;opacity:0;transition:opacity .7s ease;
+  background:radial-gradient(85% 70% at 50% 34%,var(--l) 0%,var(--b) 60%,color-mix(in srgb,var(--b) 60%,#0e0e12) 100%)}
+.aug-fit-bg.aug-on{opacity:1}
+.aug-fit-plates{position:absolute;left:21%;right:21%;top:9%;aspect-ratio:549/510}
+.aug-fit-plates::before{content:"";position:absolute;left:8%;right:8%;bottom:-2%;height:18%;border-radius:50%;background:radial-gradient(closest-side,rgba(10,10,14,.34),rgba(10,10,14,0))}
+.aug-fit-plates img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none;opacity:0;transform:rotate(-40deg) scale(.84);
+  transition:opacity .4s ease,transform .95s cubic-bezier(.3,1.25,.4,1)}
+.aug-fit-plates img.aug-on{opacity:1;transform:none}
+.aug-fit-for{position:absolute;left:2cqi;top:2cqi;padding:.4cqi .9cqi;border-radius:2cqi;background:rgba(255,255,255,.2);font-size:.82cqi;font-weight:600;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.aug-fit-plan{position:absolute;left:2.4cqi;right:13cqi;bottom:2.2cqi;display:flex;flex-direction:column;gap:.5cqi}
+.aug-fit-t{font-size:2.2cqi;font-weight:600;letter-spacing:-.045em;line-height:1.1}
+.aug-fit-pl{font-size:.92cqi;line-height:1.45;opacity:.92;letter-spacing:-.01em}
+.aug-fit-sw{position:absolute;right:2.2cqi;bottom:2.4cqi;display:flex;gap:.7cqi}
+.aug-fit-sw button{width:1.9cqi;height:1.9cqi;border-radius:50%;background:var(--c) !important;box-shadow:0 0 0 .18cqi rgba(255,255,255,.5);transition:transform .25s cubic-bezier(.3,1.4,.5,1),box-shadow .25s}
+.aug-fit-sw button:hover{transform:scale(1.1)}
+.aug-fit-sw button[aria-pressed="true"]{box-shadow:0 0 0 .26cqi #fff;transform:scale(1.18)}
+.aug-fit-sw button:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.aug-fit-k{font-size:.86cqi;font-weight:600;color:#4F8A3C;letter-spacing:-.01em}
+.aug-fit-h3{margin-top:.9cqi !important;font-size:2.3cqi;font-weight:450;letter-spacing:-.055em;line-height:1.12}
+.aug-fit-p{margin-top:1.5cqi !important;font-size:1.05cqi;line-height:1.55;letter-spacing:-.012em;color:#5c5a66;max-width:40cqi}
+.aug-fit-l{margin-top:2.4cqi !important;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.8cqi 2.4cqi}
+.aug-fit-l li{display:flex;flex-direction:column;gap:.45cqi;padding-top:1.1cqi;border-top:1px solid rgba(61,107,44,.18)}
+.aug-fit-l b{font-size:1.06cqi;font-weight:600;letter-spacing:-.02em}
+.aug-fit-l li>span{font-size:.9cqi;line-height:1.5;color:#6f7278;letter-spacing:-.01em}
+/* the board's cards: the app's depth card (a gradient from the lighter shade to the colour, white words, a lit edge) */
+.aug-fit-cards{margin-top:4cqi;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2cqi}
+.aug-fit-card{margin:0;display:flex;flex-direction:column;gap:1.1cqi}
+.aug-fit-tile{position:relative;display:block;aspect-ratio:1/1.2;border-radius:1.9cqi;overflow:hidden;color:#fff;font-size:1cqi;
+  background:linear-gradient(162deg,var(--l) 0%,var(--b) 62%);box-shadow:0 1.6cqi 2.6cqi -1.8cqi color-mix(in srgb,var(--b) 70%,#000),inset 0 1px 0 rgba(255,255,255,.45)}
+.aug-fit-tile b{position:absolute;left:.94em;top:.87em;font-size:1.5em;font-weight:600;letter-spacing:-.03em;line-height:1.1;white-space:pre-line}
+.aug-fit-art{position:absolute;right:6%;bottom:16%;width:56%;aspect-ratio:1;display:flex;align-items:center;justify-content:center}
+.aug-fit-art img,.aug-fit-art svg{max-width:100%;max-height:100%}
+.aug-fit-line{position:absolute;left:1.4em;right:1.4em;bottom:1.2em;font-size:.86em;font-weight:600;opacity:.88}
+.aug-fit-card figcaption{font-size:.9cqi;line-height:1.5;color:#6f7278;letter-spacing:-.01em;padding:0 .3cqi}
+.aug-fit-more{margin-top:3cqi;display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:2cqi}
+.aug-fit-ch,.aug-fit-hist{min-width:0;overflow:hidden;border-radius:2.2cqi;padding:2.2cqi;background:#fff;box-shadow:0 1cqi 2.4cqi -1.8cqi rgba(61,107,44,.4)}
+.aug-fit-sub{display:block;font-size:1.3cqi;font-weight:600;letter-spacing:-.03em}
+.aug-fit-ch>p,.aug-fit-hist>p{margin-top:.5cqi !important;font-size:.92cqi;line-height:1.5;color:#6f7278;letter-spacing:-.01em;max-width:44cqi}
+.aug-fit-ch ul{margin-top:1.6cqi !important;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1cqi}
+.aug-fit-ch li{display:flex;flex-direction:column;gap:.3cqi}
+.aug-fit-ch-tile{position:relative;display:block;aspect-ratio:1;border-radius:1.4cqi;background:linear-gradient(160deg,#f7f0fb 0%,#ecdff6 100%);margin-bottom:.4cqi}
+.aug-fit-ch-art{position:absolute;inset:9%;display:flex;align-items:center;justify-content:center}
+.aug-fit-ch li b{font-size:.84cqi;font-weight:600;letter-spacing:-.02em;line-height:1.25}
+.aug-fit-ch li>span{font-size:.76cqi;color:#8e9299}
+.aug-fit-chart{display:block;width:100%;height:auto;margin:1.6cqi 0 1.2cqi}
+.aug-fit-range{display:flex;flex-wrap:wrap;gap:.4cqi}
+.aug-fit-range li{padding:.4cqi .85cqi;border-radius:1.2cqi;background:#eef3e9;font-size:.78cqi;font-weight:600;color:#5f6a58}
+.aug-fit-range li.aug-on{background:#4F8A3C;color:#fff}
+
 /* and much more: on the night, the card arc of the app's depth cards */
 .aug-more-s{padding:7.4cqi 5.8cqi 4cqi;background:#05080c;color:var(--white)}
 .aug-more-s .aug-h2 span{color:#8fa4aa}
@@ -1515,7 +1710,8 @@ const css = `
   .aug-fig{height:auto;width:168cqi;max-height:60%}
   .aug-streak{height:1.5cqi}
   .aug-word{display:none}
-  .aug-foot{left:4cqi;right:4cqi;bottom:4cqi;height:11cqi;border-radius:5.5cqi;padding:0 5cqi;font-size:3.2cqi;grid-template-columns:1fr auto}
+  /* it ends short of the sound button, which keeps its place in the bottom-right corner (SoundToggle.tsx), centred on it */
+  .aug-foot{left:4cqi;right:calc(max(16px,env(safe-area-inset-right)) + 52px);bottom:calc(max(16px,env(safe-area-inset-bottom)) + 22px - 5.5cqi);height:11cqi;border-radius:5.5cqi;padding:0 4cqi;font-size:3.1cqi;grid-template-columns:1fr auto;column-gap:2cqi}
   .aug-foot{--aug-end:rgba(30,31,36,.34)}
   .aug-foot span{gap:1.6cqi}
   .aug-foot span:nth-child(odd){color:#fff}
@@ -1588,6 +1784,47 @@ const css = `
   .aug-wear p{font-size:3.4cqi}
   .aug-wear ul{gap:1.8cqi}
   .aug-wear li{height:8cqi;padding:0 3.2cqi;border-radius:4cqi;font-size:3.2cqi}
+  .aug-fit{padding:16cqi 5cqi 16cqi}
+  .aug-fit-in{border-radius:8cqi;padding:12cqi 6cqi 8cqi}
+  .aug-fit-h{flex-direction:column;align-items:flex-start;gap:6cqi}
+  .aug-fit-mode{align-items:flex-start;text-align:left;max-width:none;gap:3cqi}
+  .aug-fit-mode p{font-size:3.6cqi}
+  .aug-fit-bar{padding:1.2cqi;border-radius:6cqi}
+  .aug-fit-bar i{padding:2cqi 4cqi;border-radius:5cqi;font-size:3.3cqi}
+  .aug-fit-food{grid-template-columns:1fr;gap:9cqi;margin-top:9cqi}
+  .aug-fit-room{aspect-ratio:1/1.32;border-radius:7cqi}
+  .aug-fit-plates{left:14%;right:14%;top:12%}
+  .aug-fit-for{left:5cqi;top:5cqi;padding:1.4cqi 3cqi;border-radius:5cqi;font-size:3.1cqi}
+  .aug-fit-plan{left:5.5cqi;right:5.5cqi;bottom:15cqi;gap:1.6cqi}
+  .aug-fit-t{font-size:7cqi}
+  .aug-fit-pl{font-size:3.4cqi}
+  .aug-fit-sw{left:5.5cqi;right:auto;bottom:5.5cqi;gap:3cqi}
+  .aug-fit-sw button{width:6.4cqi;height:6.4cqi;box-shadow:0 0 0 .6cqi rgba(255,255,255,.5)}
+  .aug-fit-sw button[aria-pressed="true"]{box-shadow:0 0 0 .9cqi #fff}
+  .aug-fit-k{font-size:3.3cqi}
+  .aug-fit-h3{margin-top:2.6cqi !important;font-size:7.6cqi}
+  .aug-fit-p{margin-top:4cqi !important;font-size:3.9cqi;max-width:none}
+  .aug-fit-l{margin-top:7cqi !important;grid-template-columns:1fr;gap:5cqi}
+  .aug-fit-l li{gap:1.4cqi;padding-top:3.6cqi}
+  .aug-fit-l b{font-size:4.3cqi}
+  .aug-fit-l li>span{font-size:3.6cqi}
+  .aug-fit-cards{margin-top:11cqi;grid-template-columns:repeat(2,minmax(0,1fr));gap:7cqi 4cqi}
+  .aug-fit-card{gap:3cqi}
+  .aug-fit-tile{aspect-ratio:1/1.42;border-radius:5.5cqi;font-size:3.2cqi}
+  .aug-fit-art{width:50%;bottom:15%}
+  .aug-fit-card figcaption{font-size:3.3cqi}
+  .aug-fit-more{margin-top:10cqi;grid-template-columns:minmax(0,1fr);gap:5cqi}
+  .aug-fit-ch,.aug-fit-hist{border-radius:7cqi;padding:6cqi}
+  .aug-fit-sub{font-size:5cqi}
+  .aug-fit-ch>p,.aug-fit-hist>p{margin-top:2cqi !important;font-size:3.6cqi;max-width:none}
+  .aug-fit-ch ul{margin-top:5cqi !important;display:flex;gap:3cqi;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin-right:-6cqi !important;padding-right:6cqi}
+  .aug-fit-ch li{flex:0 0 30cqi;scroll-snap-align:start;gap:1cqi}
+  .aug-fit-ch-tile{border-radius:5cqi;margin-bottom:1cqi}
+  .aug-fit-ch li b{font-size:3.3cqi}
+  .aug-fit-ch li>span{font-size:3cqi}
+  .aug-fit-chart{margin:5cqi 0 4cqi}
+  .aug-fit-range{gap:1.4cqi;flex-wrap:nowrap}
+  .aug-fit-range li{padding:1.3cqi 2.4cqi;border-radius:4cqi;font-size:2.9cqi;white-space:nowrap}
   .aug-more-s{padding:20cqi 5cqi 6cqi}
   .aug-more-arc{margin-top:6cqi}
   .aug-care{padding:20cqi 5cqi 8cqi;grid-template-columns:1fr;gap:10cqi}
@@ -1645,5 +1882,6 @@ const css = `
   .aug-rv,.aug-stack>span,.aug-pill,.aug-case-m svg,.aug-bar i,.aug-btn,.aug-btn-a i{transition:none}
   .aug-long,.aug-case-t li,.aug-end-w.aug-in span,.aug-pill-3:hover .aug-long svg,.aug-case::before{animation:none}
   .aug-q-h i::before,.aug-q-h i::after,.aug-inside-keys button,.aug-q-b,.aug-q-b p,.aug-menu-list,.aug-menu-list>button{transition:none !important}
+  .aug-fit-bg,.aug-fit-plates img,.aug-fit-sw button{transition:none !important}
 }
 `;

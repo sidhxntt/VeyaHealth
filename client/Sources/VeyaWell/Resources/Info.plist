@@ -26,9 +26,13 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>VeyaWell uses the camera to scan your prescriptions and lab reports.</string>
+	<string>VeyaWell uses the camera to scan your prescriptions and lab reports, and food barcodes and meals in My Fitness.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>VeyaWell uses Face ID to keep your health records private when you turn on the app lock.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>VeyaWell reads food logged in other apps and weigh-ins from your scale, so My Fitness shows your whole day.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>VeyaWell saves the food and weigh-ins you log in My Fitness to Apple Health.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>VeyaWell talks to your development server on this network.</string>
 	<key>NSMicrophoneUsageDescription</key>

@@ -8,7 +8,7 @@ from fastapi.responses import StreamingResponse
 
 from app.api.deps import CurrentUser
 from app.config import get_settings
-from app.schemas.care import AskRequest, AskResponse, IdeasRequest, IdeasResponse, TakeRequest, TakeResponse
+from app.schemas.care import AskRequest, AskResponse, IdeasRequest, IdeasResponse, MealRequest, MealResponse, TakeRequest, TakeResponse
 from app.services import care, ratelimit
 from app.services.llm import LLMError, get_llm
 
@@ -84,3 +84,16 @@ async def ideas(body: IdeasRequest, user: CurrentUser) -> IdeasResponse:
         return IdeasResponse(ideas=await care.ideas(llm, body), model=llm.name)
     except LLMError:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Care+ can't answer right now.") from None
+
+
+@router.post("/meal", response_model=MealResponse)
+async def meal(body: MealRequest, user: CurrentUser) -> MealResponse:
+    """My Fitness: the foods in a meal photo, for the person to check before logging. Read and not kept."""
+    await _limit(user)
+    if not care.image_ok(body):
+        raise HTTPException(422, "That doesn't look like a photo.")
+    llm = get_llm()
+    try:
+        return MealResponse(items=await care.meal(llm, body), model=llm.name)
+    except LLMError:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Couldn't read the photo right now.") from None

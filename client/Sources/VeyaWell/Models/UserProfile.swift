@@ -250,6 +250,18 @@ struct HealthDetails: Codable, Equatable, Sendable {
     var mensInReports: Bool?
     /// Mindfulness check-in scores go into doctor PDFs.
     var mindInReports: Bool?
+    // My Fitness (see Fitness.swift).
+    /// My Fitness on or off; off unless turned on (onboarding, Profile).
+    var fitnessOn: Bool?
+    var fitnessGoal: FitnessGoal?
+    var goalWeightKg: Double?
+    /// Kilos a week to change (negative to lose); nil follows the goal.
+    var weeklyPaceKg: Double?
+    /// Your own daily targets instead of the worked-out ones.
+    var calorieTarget: Int?
+    var proteinTarget: Int?
+    /// Food shows without calorie numbers.
+    var hideCalories: Bool?
 
     var doctorName: String?
     var doctorPhone: String?
@@ -340,6 +352,9 @@ struct UserProfile: Sendable {
 
     /// Men's health is on: by default for Male, or turned on by anyone.
     var mensHealthEnabled: Bool { details.mensHealthOn ?? (details.sex == .male) }
+
+    /// My Fitness is on: only when turned on.
+    var fitnessEnabled: Bool { details.fitnessOn ?? false }
 
     /// The life stage, from the new answer or the older pregnancy question.
     var stage: LifeStage? {
@@ -441,6 +456,9 @@ struct UserProfile: Sendable {
             if d.prostateFamily == true { line += ", father or brother had prostate cancer" }
             if let mens = UserDefaults.standard.string(forKey: "mens.summary"), !mens.isEmpty { line += ": " + mens }
             parts.append(line)
+        }
+        if fitnessEnabled, let fitness = UserDefaults.standard.string(forKey: "fitness.summary"), !fitness.isEmpty {
+            parts.append("Fitness: " + fitness)
         }
         let family = (d.family ?? []).map(\.title).sorted() + (d.otherFamily ?? [])
         if !family.isEmpty { parts.append("Family history: " + family.joined(separator: ", ")) }
