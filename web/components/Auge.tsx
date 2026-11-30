@@ -90,7 +90,7 @@
  * card the arrow keys change the words and the project.
  */
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as RKeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as RKeyboardEvent } from "react";
 import DriftSky from "./DriftSky";
 import ClayWord from "./ClayWord";
 import PixelEyes from "./PixelEyes";
@@ -102,6 +102,7 @@ import { TapeTag } from "./TapeTags";
 import CardArc from "./CardArc";
 import Tonic, { lobe, type Drawing, type TonicGround } from "./Tonic";
 import CardDeck, { type DeckItem } from "./CardDeck";
+import LayerStack, { type Layer } from "./LayerStack";
 
 type Work = { name: string; line: string; figure: string; note: string; tags: string[] };
 type Props = {
@@ -176,10 +177,13 @@ const SOURCES: { title: string; line: string; via: string; art: string }[] = [
   { title: "Apple Health", line: "Connect once and your sleep, steps and heart keep coming in by themselves.", via: "Connect", art: "/art/apple-health.json" },
 ];
 
-const STEPS: [string, string][] = [
-  ["Bring everything in", "Scan lab reports and prescriptions, add your medicines, connect Apple Health. About a minute to set up."],
-  ["Get your cross-metric report", "Your Health Profile reads every metric together and shows what’s connected, what’s changed and what matters most."],
-  ["Take your next step with Care+", "Care+ turns the report into a few clear steps, in plain words. Ask it anything; it answers from your records."],
+/* How it works as Construct's layer stack: the three steps are its plates, top first, each with a line and one true
+   figure, and the drawing that fits it (a grid of dots for your records, a wire graph for the connections, a screen
+   for Care+) */
+const HOW: Layer[] = [
+  { name: "Bring it in", caption: "Scan labs and prescriptions, connect Apple Health.", meta: "1 min", face: 2 },
+  { name: "Your report", caption: "Every metric read together, and how they connect.", meta: "1 report", face: 1 },
+  { name: "Care+", caption: "Clear next steps, from your own records.", meta: "24/7", face: 0 },
 ];
 
 
@@ -188,7 +192,6 @@ const STEPS: [string, string][] = [
 const MORE: { title: string; text: string; line: string; tint: [string, string]; art?: string }[] = [
   { title: "Women’s\nHealth", text: "Cycle, pregnancy, after birth and menopause, whichever fits you.", line: "Day 12 · follicular", tint: ["#e76f8a", "#f4a7b9"], art: "/art/health/AreaWomensHealth.json" },
   { title: "Men’s\nHealth", text: "Heart, prostate and the screening checks for your age.", line: "2 screenings due", tint: ["#3a6fc4", "#8db2ec"], art: "/art/health/AreaMensHealth.json" },
-  { title: "Mind", text: "Breathe, ground, check a thought, wind down, sleep sounds and Panic SOS.", line: "7 calm tools", tint: ["#2e9c8f", "#8ed3c7"], art: "/art/health/AreaMind.json" },
   { title: "Water", text: "A glass at a tap, through the day, toward your own goal.", line: "6 of 8 glasses", tint: ["#2f8fd6", "#8cc8f2"] },
   { title: "Medicines\nReminder\nLogging", text: "Reminders on time, and every dose taken or skipped in a tap.", line: "Next: 9:00 pm", tint: ["#c18d61", "#d6ae8a"], art: "/art/health/AreaMedicationTiming.json" },
   { title: "Personal\nChallenges", text: "Quit smoking, cut alcohol, a digital detox or your own. One streak at a time, with rewards.", line: "Quit smoking · day 12", tint: ["#ef8ab8", "#f6b6d3"], art: "/art/health/QuitSmoking.json" },
@@ -199,10 +202,34 @@ const MORE: { title: string; text: string; line: string; tint: [string, string];
   { title: "History\nand Reports", text: "Your score week by week and month by month, and a PDF for your doctor.", line: "Report ready", tint: ["#6d55c9", "#b3a2f2"] },
 ];
 
+/* Mind, as Construct's Calder Health mental-health band: a warm room on the page (an amber photograph under a dark
+   wash, cream words, a dark glass card). The chips are the app's own mood tags (MindStyle.tags) and each answers with
+   the Mind tool the app has for it; the badges and the help line are the app's (MindHelp: Tele-MANAS, India's free
+   24/7 line). */
+const FEELINGS: [string, string][] = [
+  ["Calm", "Lovely. Log it, and your mood log shows what keeps it that way."],
+  ["Overwhelmed", "Panic SOS is one tap away. It calms you down now, step by step."],
+  ["Stressed", "Try Breathe: one to five minutes, with calm sound."],
+  ["Hopeful", "Hold on to that. Three good things helps it grow."],
+  ["Tired", "Wind down tonight: a guided routine before sleep."],
+  ["Anxious", "Ground yourself: 5-4-3-2-1, when your mind races."],
+];
+/* the order it tries the moods by itself until the visitor picks one (Calder's) */
+const FEEL_ORDER = [0, 3, 2, 4];
+const MindIcon = ({ i }: { i: number }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {i === 4 && <><path d="M6.6 3.5h2.6l1.5 4.2-2 1.4a12 12 0 0 0 6.2 6.2l1.4-2 4.2 1.5v2.6a2.1 2.1 0 0 1-2.2 2.1A16.6 16.6 0 0 1 4.5 5.7 2.1 2.1 0 0 1 6.6 3.5Z" /></>}
+  </svg>
+);
+/* the heading's words rise one by one out of their own masks (Calder's split headline) */
+const Rise = ({ text, step = 60 }: { text: string; step?: number }) => (
+  <>{text.split(" ").map((w, i) => <Fragment key={i}>{i > 0 && " "}<span className="aug-kw"><span style={{ "--w": i, "--ws": `${step}ms` } as CSSProperties}>{w}</span></span></Fragment>)}</>
+);
+
 /* My Fitness: the second board the app adds next to My Health (turned on in Profile or onboarding), on its own
    section so nothing in My Health is said twice. Everything here is the app's: its diet plans and their plates (the
-   app's 3D renders), the board's cards as the app titles and tints them (Theme.Depth's fitness colours, never used on
-   My Health's board), a sample line each, and the app's own 3D art (Lottie) for each. */
+   app's 3D renders), and the rest of the board in words, named as the app names it, each with its colour
+   (Theme.Depth's fitness colours, never used on My Health's board). */
 const PLATES: { title: string; line: string; goal: string; art: string; tint: [string, string] }[] = [
   { title: "Balanced Thali", line: "Dal, sabzi, roti or rice and curd at every main meal, in the right amounts.", goal: "Stay fit", art: "/art/fitness/plate-thali.webp", tint: ["#D9961C", "#F1C463"] },
   { title: "High-Protein", line: "Paneer, eggs, dal and curd at every meal, for muscle that grows.", goal: "Build muscle", art: "/art/fitness/plate-protein.webp", tint: ["#5A57D1", "#9896EE"] },
@@ -210,27 +237,17 @@ const PLATES: { title: string; line: string; goal: string; art: string; tint: [s
   { title: "Endurance Fuel", line: "More rice, oats and fruit to keep long sessions going.", goal: "Build stamina", art: "/art/fitness/plate-fuel.webp", tint: ["#1E9AB5", "#6FCBE0"] },
 ];
 const FOOD: [string, string][] = [
-  ["8,493 foods", "Indian dishes and everyday foods, from USDA FoodData Central and standard recipes."],
-  ["A barcode or a photo", "Scan a packet, snap your plate, or add quick calories."],
-  ["Your own recipes", "Add what goes into the pot once, then log a bowl of it."],
-  ["A target that fits you", "Calories, protein, carbs and fat for your goal, following what your watch says you burn."],
+  ["8,493 foods", "Indian dishes included."],
+  ["Barcode or photo", "Scan a packet or snap your plate."],
+  ["Your recipes", "Log a bowl of what you cook."],
+  ["Your target", "Follows what your watch says you burn."],
 ];
-const FIT: { title: string; text: string; line: string; art: string; tint: [string, string] }[] = [
-  { title: "Personal\nWorkout\nPlans", text: "A plan built from your answers, a week at a time.", line: "Week 2 · 1/3 this week", art: "/art/fitness/AreaLeanBulking.json", tint: ["#6FA83A", "#A9D27A"] },
-  { title: "Weight\nand Body", text: "Weigh-ins by day and time, and a trend line that smooths out the water on the way to your goal.", line: "78.2 kg · −0.4 this week", art: "/art/fitness/AreaWeightGain.json", tint: ["#5A57D1", "#9896EE"] },
-  { title: "Fitness\nGoals and\nChecks", text: "Fat loss, weight gain, recomposition, lean bulking, endurance or cardio. Let Care+ suggest them, or pick your own.", line: "3 set · 2 areas", art: "/art/fitness/AreaBodyRecomposition.json", tint: ["#D9961C", "#F1C463"] },
-  { title: "Activity", text: "Steps, active calories and workouts from your watch, through Apple Health.", line: "8,950 steps · 412 kcal", art: "/art/activity.json", tint: ["#1E9AB5", "#6FCBE0"] },
+const FIT: { title: string; text: string; tint: [string, string] }[] = [
+  { title: "Personal Workout Plans", text: "A plan built from your answers, a week at a time.", tint: ["#6FA83A", "#A9D27A"] },
+  { title: "Weight and Body", text: "Weigh-ins and a trend line on the way to your goal.", tint: ["#5A57D1", "#9896EE"] },
+  { title: "Fitness Goals and Checks", text: "Fat loss, muscle, endurance or cardio. Care+ can suggest them.", tint: ["#D9961C", "#F1C463"] },
+  { title: "Activity", text: "Steps, active calories and workouts from your watch.", tint: ["#1E9AB5", "#6FCBE0"] },
 ];
-const FIT_CHALLENGES: { title: string; days: number; art: string }[] = [
-  { title: "Log Every Meal", days: 14, art: "/art/fitness/LogEveryMeal.json" },
-  { title: "No Added Sugar", days: 21, art: "/art/fitness/NoAddedSugar.json" },
-  { title: "No Fried Food", days: 14, art: "/art/fitness/NoFriedFood.json" },
-  { title: "Kitchen Closed After 9", days: 14, art: "/art/fitness/KitchenClosed.json" },
-  { title: "Push-Up Ladder", days: 30, art: "/art/fitness/PushUpLadder.json" },
-];
-/* two weeks of calories against the plan's aim (sample), for the history card */
-const KCAL = [1810, 1920, 1700, 2050, 1880, 1990, 2240, 1760, 1840, 1950, 1690, 2010, 1900, 1820];
-const AIM = 1950;
 
 /* what Care+ does, beside the talk box */
 const CARE: [string, string][] = [
@@ -415,7 +432,7 @@ const Lock = ({ i }: { i: number }) => (
     {i === 7 && <><path d="M12 4.5a4 4 0 1 1 0 8 4 4 0 0 1 0-8ZM5 20a7 7 0 0 1 14 0" /><path d="M17.5 4.5l2-1.5M19 8h2.5" /></>}
   </svg>
 );
-const NAV: [string, string][] = [["Home", "top"], ["Sources", "inside"], ["Health Profile", "profile"], ["Care+", "care"], ["My Fitness", "fitness"], ["More", "more"], ["Privacy", "privacy"], ["Questions", "faq"]];
+const NAV: [string, string][] = [["Home", "top"], ["Sources", "inside"], ["Health Profile", "profile"], ["Care+", "care"], ["Mind", "mind"], ["My Fitness", "fitness"], ["More", "more"], ["Privacy", "privacy"], ["Questions", "faq"]];
 /* small drawn glyphs for the partners' names (invented marks) */
 const GLYPHS = [
   <path key="0" d="M2 12 8 3l6 9H2Z" />,
@@ -479,6 +496,65 @@ export default function Auge({
   /* which questions are open (any number at once) */
   const [openQs, setOpenQs] = useState<number[]>([]);
   const shelf = useRef<HTMLDivElement>(null);
+  /* How it works: the layer stack is 416 × 280 px; on a wide page it's zoomed to fill its column (never on a phone,
+     where it's laid out in one column instead) */
+  const howBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = howBox.current, inner = box?.firstElementChild as HTMLElement | null;
+    if (!box || !inner) return;
+    const fit = () => { const w = box.clientWidth; inner.style.zoom = w < 560 ? "1" : String(Math.min(1.75, w / 416)); };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, []);
+
+  /* Mind: the photograph settles from a 1.12 zoom as the band scrolls in (Calder's data-zoom), on whatever scrolls */
+  useEffect(() => {
+    const sec = mindRef.current, pic = mindPic.current;
+    if (!sec || !pic || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const target: HTMLElement | Window = flow ? window : scroller.current ?? window;
+    let raf = 0;
+    const draw = () => {
+      raf = 0;
+      const H = target === window ? window.innerHeight : (target as HTMLElement).clientHeight;
+      const top0 = target === window ? 0 : (target as HTMLElement).getBoundingClientRect().top;
+      const r = sec.getBoundingClientRect(), top = r.top - top0;
+      if (r.bottom - top0 < 0 || top > H) return;
+      const k = clamp((H - top) / (H + r.height)), e = 1 - Math.pow(1 - clamp(k * 1.6), 3);
+      pic.style.transform = `scale(${(1.12 - 0.12 * e).toFixed(4)})`;
+    };
+    const on = () => { if (!raf) raf = requestAnimationFrame(draw); };
+    draw();
+    target.addEventListener("scroll", on, { passive: true });
+    window.addEventListener("resize", on);
+    return () => { cancelAnimationFrame(raf); target.removeEventListener("scroll", on); window.removeEventListener("resize", on); };
+  }, [flow]);
+
+  /* Mind's card answers once by itself after it comes in; with autoplay it keeps trying the other moods (while it's on
+     screen) until the visitor picks one. Reduced motion: it answers once, at once, and stays. */
+  useEffect(() => {
+    const card = feelCard.current;
+    if (!card) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let vis = false, started = false, i = 0, first = 0, loop = 0;
+    const io = new IntersectionObserver(([e]) => {
+      vis = e.isIntersecting;
+      if (!vis || started) return;
+      started = true;
+      first = window.setTimeout(() => {
+        if (!feelUser.current) setFeel(FEEL_ORDER[0]);
+        if (!autoplay || still) return;
+        loop = window.setInterval(() => {
+          if (feelUser.current || !vis || document.hidden) return;
+          i++;
+          setFeel(FEEL_ORDER[i % FEEL_ORDER.length]);
+        }, 2300);
+      }, still ? 0 : 1100);
+    }, { threshold: 0.3 });
+    io.observe(card);
+    return () => { io.disconnect(); window.clearTimeout(first); window.clearInterval(loop); };
+  }, [autoplay]);
   const go = (id: string) => {
     setMenu(false);
     const el = document.getElementById(id);
@@ -510,6 +586,12 @@ export default function Auge({
   /* what is on screen, and when a hand last touched each part (the self-play waits 6 s after it) */
   /* My Fitness's diet plans: which plate is on (a running count, like the pills) */
   const [plate, setPlate] = useState(0);
+  /* Mind's "How are you feeling today?": which chip is on; once the visitor picks one, it stops picking by itself */
+  const [feel, setFeel] = useState<number | null>(null);
+  const feelUser = useRef(false);
+  const mindRef = useRef<HTMLElement>(null);
+  const mindPic = useRef<HTMLImageElement>(null);
+  const feelCard = useRef<HTMLDivElement>(null);
   const seen = useRef({ hero: true, about: false, pills: false, works: false, fit: false });
   const held = useRef({ slide: -1e9, pills: -1e9, works: -1e9, plate: -1e9 });
   const resetHero = useRef<() => void>(() => {});
@@ -1042,9 +1124,38 @@ export default function Auge({
             </div>
           </section>
 
+          {/* Mind: Calder Health's mental-health band, made the app's Mind. A change of light: the amber photograph, the
+              cream words, the dark glass card that asks how you are and answers with a Mind tool. */}
+          <section ref={mindRef} className="aug-mind" id="mind" data-stop="0" aria-labelledby="aug-mind-h">
+            <div className="aug-mind-media" aria-hidden="true">
+              <img ref={mindPic} src="/design/websites/calder-health/calm.webp" alt="" loading="lazy" draggable={false}
+                onError={(e) => { e.currentTarget.style.display = "none"; }} />
+            </div>
+            <div className="aug-mind-in">
+              <div className="aug-mind-copy">
+                <span className="aug-tag aug-mind-tag aug-rv aug-m-fade"><TapeTag label="Mind · Mental health" tone="#f6c79b" side="l" look={2} delay={820} /></span>
+                <h2 id="aug-mind-h" className="aug-mind-h aug-rv aug-m-words"><Rise text="Your mind deserves a check-in too." /></h2>
+                <p className="aug-mind-p aug-rv aug-m-up" style={{ "--md": "300ms" } as CSSProperties}>A mood log in one tap, seven calm tools and Panic SOS for right now, and the PHQ-9 and GAD-7 checks doctors use. Private, and encrypted.</p>
+                <div className="aug-mind-btns aug-rv aug-m-up" style={{ "--md": "420ms" } as CSSProperties}>
+                  <button type="button" className="aug-mind-btn aug-mind-cream" onClick={() => onCta?.("start")}>{cta}</button>
+                  <a className="aug-mind-btn aug-mind-ghost" href="tel:14416" aria-label="Call Tele-MANAS, India’s free 24/7 mental health line, on 14416"><MindIcon i={4} />Talk to someone · 14416</a>
+                </div>
+              </div>
+              <div ref={feelCard} className="aug-mind-feel aug-rv aug-m-blur" style={{ "--md": "350ms" } as CSSProperties}>
+                <p className="aug-mind-q" id="aug-mind-q">How are you feeling today?</p>
+                <div className="aug-mind-chips" role="group" aria-labelledby="aug-mind-q">
+                  {FEELINGS.map(([w], i) => (
+                    <button key={w} type="button" aria-pressed={feel === i} onClick={() => { feelUser.current = true; setFeel(i); tick(1300); }}>{w}</button>
+                  ))}
+                </div>
+                <p key={feel ?? -1} className={`aug-mind-a${feel !== null ? " aug-mind-new" : ""}`} aria-live="polite">{feel === null ? "“Every feeling is valid. Your log starts wherever you are.”" : FEELINGS[feel][1]}</p>
+                <p className="aug-mind-note">Tele-MANAS: free, 24/7, in 20 languages. In danger right now, call 112.</p>
+              </div>
+            </div>
+          </section>
+
           {/* My Fitness: the board the app adds next to My Health. Everything about food, training and weight is here and
-              only here: the diet plans' plates (the app's renders), the board's cards with the app's 3D art, the
-              fitness challenges and the history. */}
+              only here: the diet plans' plates (the app's renders) and the rest of the board in words. */}
           <section className="aug-fit" id="fitness" data-stop="0.02" aria-label="My Fitness">
             <div className="aug-fit-in">
               <div className="aug-fit-h">
@@ -1054,7 +1165,7 @@ export default function Auge({
                 </div>
                 <div className="aug-fit-mode aug-rv">
                   <span className="aug-fit-bar" aria-hidden="true"><i>My Health</i><i className="aug-on">My Fitness</i></span>
-                  <p>Turn on My Fitness in Profile and it sits next to My Health, a tap apart. Turn it off any time.</p>
+                  <p>Turn it on in Profile, any time.</p>
                 </div>
               </div>
 
@@ -1081,7 +1192,7 @@ export default function Auge({
                 <div className="aug-fit-copy">
                   <p className="aug-fit-k aug-rv">Food and Calories</p>
                   <h3 className="aug-fit-h3 aug-rv">Log a meal in seconds.<br /><span>Or let a diet plan set the plate.</span></h3>
-                  <p className="aug-fit-p aug-rv">Four diet plans, each made for a goal and made yours: your calories, your diet (vegetarian, eggetarian, non-veg, vegan or Jain) and three, four or five meals a day. Every portion is a real food, any of it swaps for another, and a tick logs it.</p>
+                  <p className="aug-fit-p aug-rv">Four plans, each made for your goal, calories, diet (veg, non-veg, vegan or Jain) and meals a day. Every portion is a real food, and a tick logs it.</p>
                   <ul className="aug-fit-l">
                     {FOOD.map(([h, l], i) => (
                       <li key={h} className="aug-rv" style={{ "--i": i } as CSSProperties}>
@@ -1093,47 +1204,15 @@ export default function Auge({
                 </div>
               </div>
 
-              {/* the board's cards, as the app titles and tints them, each with its 3D art */}
-              <div className="aug-fit-cards" role="list" aria-label="On the My Fitness board">
+              {/* the rest of the board, in words: each named as the app names it, its colour as a thin rule over it */}
+              <ul className="aug-fit-words" aria-label="On the My Fitness board">
                 {FIT.map((c, i) => (
-                  <figure key={c.title} className="aug-fit-card aug-rv" role="listitem" style={{ "--i": i } as CSSProperties}>
-                    <span className="aug-fit-tile" style={{ "--b": c.tint[0], "--l": c.tint[1] } as CSSProperties}>
-                      <b>{c.title}</b>
-                      <Art src={c.art} className="aug-fit-art" />
-                      <span className="aug-fit-line">{c.line}</span>
-                    </span>
-                    <figcaption>{c.text}</figcaption>
-                  </figure>
+                  <li key={c.title} className="aug-rv" style={{ "--b": c.tint[0], "--i": i } as CSSProperties}>
+                    <b>{c.title}</b>
+                    <span>{c.text}</span>
+                  </li>
                 ))}
-              </div>
-
-              <div className="aug-fit-more">
-                <div className="aug-fit-ch aug-rv">
-                  <b className="aug-fit-sub">Fitness Challenges</b>
-                  <p>Four tick themselves from your food log, and Push-Up Ladder adds one more push-up a day. Plus specials for men and for women.</p>
-                  <ul role="list" aria-label="Fitness challenges">
-                    {FIT_CHALLENGES.map((c) => (
-                      <li key={c.title}>
-                        <span className="aug-fit-ch-tile"><Art src={c.art} className="aug-fit-ch-art" /></span>
-                        <b>{c.title}</b>
-                        <span>{c.days} days</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <div className="aug-fit-hist aug-rv">
-                  <b className="aug-fit-sub">Fitness history</b>
-                  <p>Your weeks of training, food and weight: charts over two weeks to six months, and a calendar you flick through a month at a time. Tap a week for its days.</p>
-                  <svg className="aug-fit-chart" viewBox="0 0 280 96" role="img" aria-label="Calories for two weeks against the plan's aim (a sample)">
-                    {KCAL.map((k, i) => {
-                      const h = (k / 2400) * 84;
-                      return <rect key={i} x={4 + i * 19.6} y={92 - h} width={12} height={h} rx={4} fill={k > AIM ? "#f2a27f" : "#EE7B4F"} />;
-                    })}
-                    <path d={`M0 ${92 - (AIM / 2400) * 84}H280`} stroke="#3D6B2C" strokeWidth="1.4" strokeDasharray="4 4" />
-                  </svg>
-                  <ul className="aug-fit-range" aria-hidden="true"><li>2 weeks</li><li className="aug-on">1 month</li><li>3 months</li><li>6 months</li></ul>
-                </div>
-              </div>
+              </ul>
             </div>
           </section>
 
@@ -1150,15 +1229,11 @@ export default function Auge({
           <section className="aug-how" id="how" data-stop="0.02" aria-label="How it works">
             <span className="aug-tag aug-rv"><TapeTag label="How it works" tone="#f6d667" side="r" look={1} delay={1040} /></span>
             <h2 className="aug-h2 aug-rv">From your data to your next step.</h2>
-            <ol className="aug-steps">
-              {STEPS.map(([h, l], i) => (
-                <li key={h} className="aug-rv" style={{ "--i": i } as CSSProperties}>
-                  <span className="aug-step-n">0{i + 1}</span>
-                  <b>{h}</b>
-                  <span>{l}</span>
-                </li>
-              ))}
-            </ol>
+            <p className="aug-how-p aug-rv">Bring your labs, prescriptions, medicines and Apple Health in once, about a minute to set up. Your Health Profile reads every metric together, and Care+ turns it into a few clear steps. Pick a layer, or drag the stack up to pull it apart.</p>
+            {/* Construct's layer stack, drawn larger on wide screens (zoom, so its springs and drag are untouched) */}
+            <div ref={howBox} className="aug-how-stack aug-rv">
+              <div className="aug-how-zoom"><LayerStack layers={HOW} sound={sound} /></div>
+            </div>
           </section>
 
           <section className="aug-private" id="privacy" data-stop="0" aria-label="Privacy">
@@ -1212,7 +1287,7 @@ export default function Auge({
             <footer className="aug-footer aug-rv">
               <span>© 2026 {brand}</span>
               <span>Not a medical device. In an emergency, call your local emergency number.</span>
-              <span className="aug-footer-l"><button type="button" onClick={() => go("profile")}>Health Profile</button><button type="button" onClick={() => go("care")}>Care+</button><button type="button" onClick={() => go("fitness")}>My Fitness</button><a href="/legal/privacy">Privacy</a><a href="/legal/terms">Terms</a><a href="/legal/help">Help</a><button type="button" onClick={() => go("faq")}>Questions</button></span>
+              <span className="aug-footer-l"><button type="button" onClick={() => go("profile")}>Health Profile</button><button type="button" onClick={() => go("care")}>Care+</button><button type="button" onClick={() => go("mind")}>Mind</button><button type="button" onClick={() => go("fitness")}>My Fitness</button><a href="/legal/privacy">Privacy</a><a href="/legal/terms">Terms</a><a href="/legal/help">Help</a><button type="button" onClick={() => go("faq")}>Questions</button></span>
             </footer>
             <div className="aug-end-w aug-rv" aria-hidden="true"><span>{brand.toUpperCase()}</span></div>
           </section>
@@ -1545,67 +1620,94 @@ const css = `
 .aug-care-box{display:grid;place-items:center;margin-left:2cqi}
 .aug-care .tkb-root{--tkb-k:1.02 !important}
 
+/* Mind: Calder Health's warm band, its numbers kept (Figtree's sizes and weights in the site's face) */
+.aug-mind{position:relative;display:flex;overflow:hidden;color:#fff4e8;background:radial-gradient(70% 90% at 78% 40%,#c8743a 0%,#7a3a14 38%,#3a1c0a 72%)}
+.aug-mind-media{position:absolute;inset:0;overflow:hidden}
+.aug-mind-media img{width:100%;height:100%;object-fit:cover;object-position:70% 35%;transform:scale(1.12);will-change:transform}
+.aug-mind-media::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(46,21,6,.92) 0%,rgba(74,34,10,.72) 36%,rgba(200,116,58,0) 66%),linear-gradient(0deg,rgba(46,21,6,.55),rgba(46,21,6,0) 40%)}
+.aug-mind-in{position:relative;z-index:1;width:100%;display:grid;grid-template-columns:1fr auto;align-items:end;gap:40px;padding:clamp(48px,4.4cqi,64px) 5.8cqi clamp(40px,3.6cqi,52px)}
+/* its tag is the site's washi-tape sticker, like every section's, a little wider and larger on the band */
+.aug-mind .aug-mind-tag{display:flex;width:fit-content;margin-bottom:22px}
+.aug-mind .aug-mind-tag .tpt-tag{font-size:max(13px,.9cqi)}
+.aug-mind .aug-mind-tag .tpt-half{padding-left:2.2em;padding-right:2.2em}
+.aug-mind-h{font-size:clamp(40px,4.6cqi,68px);line-height:1.02;letter-spacing:-.035em;font-weight:500;max-width:720px;text-wrap:balance;color:#fff4e8}
+.aug-mind-p{font-size:clamp(17px,1.3cqi,19px);line-height:1.5;max-width:520px;margin:16px 0 24px !important;color:rgba(255,244,232,.86)}
+.aug-mind-btns{display:flex;gap:12px;flex-wrap:wrap}
+.aug-mind-btn{display:inline-flex;align-items:center;gap:10px;height:54px;padding:0 26px !important;border-radius:999px;font-size:16px;font-weight:600;letter-spacing:-.005em;white-space:nowrap;text-decoration:none;transition:transform .35s cubic-bezier(.16,1,.3,1),background-color .3s}
+.aug-mind-btn:hover{transform:translateY(-2px)}
+.aug-mind-btn svg{width:20px;height:20px}
+.aug-mind-btn:focus-visible{outline:2px solid #fff4e8;outline-offset:3px}
+.aug-mind-cream{background:#fff4e8 !important;color:#3a1c08 !important}
+.aug-mind-ghost{border:1.5px solid rgba(255,244,232,.55);color:#fff4e8}
+.aug-mind-ghost:hover{background:rgba(255,244,232,.12)}
+.aug-mind-feel{width:430px;padding:22px;border-radius:22px;background:rgba(60,28,8,.38);border:1px solid rgba(255,236,214,.32);-webkit-backdrop-filter:blur(20px) saturate(1.2);backdrop-filter:blur(20px) saturate(1.2);box-shadow:0 30px 60px -30px rgba(0,0,0,.5)}
+.aug-mind-q{font-size:20px;font-weight:600;letter-spacing:-.015em;margin-bottom:14px !important}
+.aug-mind-chips{display:flex;flex-wrap:wrap;gap:8px}
+.aug-mind-chips button{height:38px;padding:0 14px 0 12px !important;border-radius:10px;font-size:15px;font-weight:500;color:#fff4e8 !important;background:rgba(255,236,214,.12) !important;border:1px solid rgba(255,236,214,.24);display:inline-flex;align-items:center;gap:6px;transition:background-color .35s,color .35s,transform .2s}
+.aug-mind-chips button::before{content:"+";font-weight:400;opacity:.8}
+.aug-mind-chips button:hover{background:rgba(255,236,214,.22) !important}
+.aug-mind-chips button:active{transform:scale(.96)}
+.aug-mind-chips button:focus-visible{outline:2px solid #fff4e8;outline-offset:2px}
+.aug-mind-chips button[aria-pressed="true"]{background:#fff4e8 !important;color:#3a1c08 !important}
+.aug-mind-chips button[aria-pressed="true"]::before{content:"✓"}
+.aug-mind-a{margin-top:14px !important;padding:12px 14px;border-radius:12px;border:1px solid rgba(255,236,214,.28);font-size:16px;font-style:italic;line-height:1.45;color:rgba(255,244,232,.92);min-height:50px}
+.aug-mind-new{animation:aug-mind-in .6s cubic-bezier(.16,1,.3,1) both}
+@keyframes aug-mind-in{from{opacity:0;transform:translateY(14px)}}
+.aug-mind-note{margin-top:12px !important;font-size:13px;line-height:1.45;color:rgba(255,244,232,.66)}
+/* its reveals, on Calder's curves: words rise from masks (quint, 1 s, 60 ms apart), the rest rises 42 px (expo,
+   1.1 s), the card comes out of a soft scale (blur); each keeps its own delay (--md) */
+.aug-mind .aug-rv{transition:opacity .7s ease var(--md,0ms),transform 1.1s cubic-bezier(.16,1,.3,1) var(--md,0ms)}
+.aug-armed .aug-mind .aug-m-up:not(.aug-in){opacity:0;transform:translateY(42px)}
+.aug-armed .aug-mind .aug-m-fade:not(.aug-in){opacity:0;transform:none}
+.aug-armed .aug-mind .aug-m-blur:not(.aug-in){opacity:0;transform:scale(1.04)}
+.aug-mind .aug-m-words{opacity:1 !important;transform:none !important;transition:none}
+.aug-kw{display:inline-block;overflow:hidden;vertical-align:top;padding-bottom:.12em;margin-bottom:-.12em}
+.aug-kw>span{display:inline-block;transition:transform 1s cubic-bezier(.22,1,.36,1) calc(var(--w) * var(--ws))}
+.aug-armed .aug-m-words:not(.aug-in) .aug-kw>span{transform:translate3d(0,112%,0) rotate(3deg)}
+
 /* My Fitness: on a pale green card (the app's fitness green, #4F8A3C), the diet plans' room, the board's cards in
-   their own colours, then challenges and history on white */
-.aug-fit{padding:7.4cqi 5.8cqi 7.4cqi}
-.aug-fit-in{border-radius:3cqi;padding:5.4cqi 4.6cqi 4.6cqi;background:linear-gradient(160deg,#eef6e6 0%,#f6f4ea 100%)}
+   their own colours */
+.aug-fit{padding:5cqi 5.8cqi}
+.aug-fit-in{border-radius:2.6cqi;padding:3.4cqi 3.4cqi 3cqi;background:linear-gradient(160deg,#eef6e6 0%,#f6f4ea 100%)}
+.aug-fit .aug-h2{font-size:2.9cqi}
 .aug-fit .aug-h2 span,.aug-fit-h3 span{color:#909b88}
 .aug-fit-h{display:flex;align-items:flex-end;justify-content:space-between;gap:4cqi}
-.aug-fit-mode{display:flex;flex-direction:column;align-items:flex-end;gap:1.1cqi;max-width:24cqi;text-align:right}
-.aug-fit-mode p{font-size:.92cqi;line-height:1.5;color:#5f6a58;letter-spacing:-.01em}
-.aug-fit-bar{display:inline-flex;padding:.35cqi;border-radius:2cqi;background:rgba(255,255,255,.78);box-shadow:inset 0 0 0 1px rgba(61,107,44,.12),0 .8cqi 1.8cqi -1cqi rgba(61,107,44,.35)}
-.aug-fit-bar i{font-style:normal;padding:.55cqi 1.2cqi;border-radius:1.6cqi;font-size:.86cqi;font-weight:600;color:#7a8572;letter-spacing:-.01em}
+.aug-fit-mode{display:flex;flex-direction:column;align-items:flex-end;gap:.7cqi;text-align:right}
+.aug-fit-mode p{font-size:.86cqi;line-height:1.4;color:#5f6a58;letter-spacing:-.01em}
+.aug-fit-bar{display:inline-flex;flex:none;padding:.3cqi;border-radius:2cqi;background:rgba(255,255,255,.78);box-shadow:inset 0 0 0 1px rgba(61,107,44,.12),0 .8cqi 1.8cqi -1cqi rgba(61,107,44,.35)}
+.aug-fit-bar i{font-style:normal;white-space:nowrap;padding:.45cqi 1cqi;border-radius:1.6cqi;font-size:.82cqi;font-weight:600;color:#7a8572;letter-spacing:-.01em}
 .aug-fit-bar i.aug-on{background:#4F8A3C;color:#fff}
-.aug-fit-food{margin-top:3.6cqi;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:4cqi;align-items:center}
-.aug-fit-room{position:relative;aspect-ratio:1/.86;border-radius:2.6cqi;overflow:hidden;isolation:isolate;color:#fff}
+.aug-fit-food{margin-top:2.4cqi;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:3cqi;align-items:center}
+.aug-fit-room{position:relative;aspect-ratio:1/.6;border-radius:2cqi;overflow:hidden;isolation:isolate;color:#fff}
 .aug-fit-bg{position:absolute;inset:0;z-index:-1;opacity:0;transition:opacity .7s ease;
-  background:radial-gradient(85% 70% at 50% 34%,var(--l) 0%,var(--b) 60%,color-mix(in srgb,var(--b) 60%,#0e0e12) 100%)}
+  background:radial-gradient(85% 70% at 70% 40%,var(--l) 0%,var(--b) 60%,color-mix(in srgb,var(--b) 60%,#0e0e12) 100%)}
 .aug-fit-bg.aug-on{opacity:1}
-.aug-fit-plates{position:absolute;left:21%;right:21%;top:9%;aspect-ratio:549/510}
+.aug-fit-plates{position:absolute;right:5%;top:12%;width:46%;aspect-ratio:549/510}
 .aug-fit-plates::before{content:"";position:absolute;left:8%;right:8%;bottom:-2%;height:18%;border-radius:50%;background:radial-gradient(closest-side,rgba(10,10,14,.34),rgba(10,10,14,0))}
 .aug-fit-plates img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none;opacity:0;transform:rotate(-40deg) scale(.84);
   transition:opacity .4s ease,transform .95s cubic-bezier(.3,1.25,.4,1)}
 .aug-fit-plates img.aug-on{opacity:1;transform:none}
-.aug-fit-for{position:absolute;left:2cqi;top:2cqi;padding:.4cqi .9cqi;border-radius:2cqi;background:rgba(255,255,255,.2);font-size:.82cqi;font-weight:600;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
-.aug-fit-plan{position:absolute;left:2.4cqi;right:13cqi;bottom:2.2cqi;display:flex;flex-direction:column;gap:.5cqi}
-.aug-fit-t{font-size:2.2cqi;font-weight:600;letter-spacing:-.045em;line-height:1.1}
-.aug-fit-pl{font-size:.92cqi;line-height:1.45;opacity:.92;letter-spacing:-.01em}
-.aug-fit-sw{position:absolute;right:2.2cqi;bottom:2.4cqi;display:flex;gap:.7cqi}
-.aug-fit-sw button{width:1.9cqi;height:1.9cqi;border-radius:50%;background:var(--c) !important;box-shadow:0 0 0 .18cqi rgba(255,255,255,.5);transition:transform .25s cubic-bezier(.3,1.4,.5,1),box-shadow .25s}
+.aug-fit-for{position:absolute;left:1.6cqi;top:1.6cqi;padding:.35cqi .8cqi;border-radius:2cqi;background:rgba(255,255,255,.2);font-size:.78cqi;font-weight:600;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.aug-fit-plan{position:absolute;left:1.8cqi;width:42%;bottom:4.6cqi;display:flex;flex-direction:column;gap:.4cqi}
+.aug-fit-t{font-size:1.7cqi;font-weight:600;letter-spacing:-.045em;line-height:1.1}
+.aug-fit-pl{font-size:.84cqi;line-height:1.4;opacity:.92;letter-spacing:-.01em}
+.aug-fit-sw{position:absolute;left:1.8cqi;bottom:1.7cqi;display:flex;gap:.6cqi}
+.aug-fit-sw button{width:1.6cqi;height:1.6cqi;border-radius:50%;background:var(--c) !important;box-shadow:0 0 0 .16cqi rgba(255,255,255,.5);transition:transform .25s cubic-bezier(.3,1.4,.5,1),box-shadow .25s}
 .aug-fit-sw button:hover{transform:scale(1.1)}
-.aug-fit-sw button[aria-pressed="true"]{box-shadow:0 0 0 .26cqi #fff;transform:scale(1.18)}
+.aug-fit-sw button[aria-pressed="true"]{box-shadow:0 0 0 .22cqi #fff;transform:scale(1.15)}
 .aug-fit-sw button:focus-visible{outline:2px solid #fff;outline-offset:3px}
-.aug-fit-k{font-size:.86cqi;font-weight:600;color:#4F8A3C;letter-spacing:-.01em}
-.aug-fit-h3{margin-top:.9cqi !important;font-size:2.3cqi;font-weight:450;letter-spacing:-.055em;line-height:1.12}
-.aug-fit-p{margin-top:1.5cqi !important;font-size:1.05cqi;line-height:1.55;letter-spacing:-.012em;color:#5c5a66;max-width:40cqi}
-.aug-fit-l{margin-top:2.4cqi !important;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.8cqi 2.4cqi}
-.aug-fit-l li{display:flex;flex-direction:column;gap:.45cqi;padding-top:1.1cqi;border-top:1px solid rgba(61,107,44,.18)}
-.aug-fit-l b{font-size:1.06cqi;font-weight:600;letter-spacing:-.02em}
-.aug-fit-l li>span{font-size:.9cqi;line-height:1.5;color:#6f7278;letter-spacing:-.01em}
-/* the board's cards: the app's depth card (a gradient from the lighter shade to the colour, white words, a lit edge) */
-.aug-fit-cards{margin-top:4cqi;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2cqi}
-.aug-fit-card{margin:0;display:flex;flex-direction:column;gap:1.1cqi}
-.aug-fit-tile{position:relative;display:block;aspect-ratio:1/1.2;border-radius:1.9cqi;overflow:hidden;color:#fff;font-size:1cqi;
-  background:linear-gradient(162deg,var(--l) 0%,var(--b) 62%);box-shadow:0 1.6cqi 2.6cqi -1.8cqi color-mix(in srgb,var(--b) 70%,#000),inset 0 1px 0 rgba(255,255,255,.45)}
-.aug-fit-tile b{position:absolute;left:.94em;top:.87em;font-size:1.5em;font-weight:600;letter-spacing:-.03em;line-height:1.1;white-space:pre-line}
-.aug-fit-art{position:absolute;right:6%;bottom:16%;width:56%;aspect-ratio:1;display:flex;align-items:center;justify-content:center}
-.aug-fit-art img,.aug-fit-art svg{max-width:100%;max-height:100%}
-.aug-fit-line{position:absolute;left:1.4em;right:1.4em;bottom:1.2em;font-size:.86em;font-weight:600;opacity:.88}
-.aug-fit-card figcaption{font-size:.9cqi;line-height:1.5;color:#6f7278;letter-spacing:-.01em;padding:0 .3cqi}
-.aug-fit-more{margin-top:3cqi;display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:2cqi}
-.aug-fit-ch,.aug-fit-hist{min-width:0;overflow:hidden;border-radius:2.2cqi;padding:2.2cqi;background:#fff;box-shadow:0 1cqi 2.4cqi -1.8cqi rgba(61,107,44,.4)}
-.aug-fit-sub{display:block;font-size:1.3cqi;font-weight:600;letter-spacing:-.03em}
-.aug-fit-ch>p,.aug-fit-hist>p{margin-top:.5cqi !important;font-size:.92cqi;line-height:1.5;color:#6f7278;letter-spacing:-.01em;max-width:44cqi}
-.aug-fit-ch ul{margin-top:1.6cqi !important;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1cqi}
-.aug-fit-ch li{display:flex;flex-direction:column;gap:.3cqi}
-.aug-fit-ch-tile{position:relative;display:block;aspect-ratio:1;border-radius:1.4cqi;background:linear-gradient(160deg,#f7f0fb 0%,#ecdff6 100%);margin-bottom:.4cqi}
-.aug-fit-ch-art{position:absolute;inset:9%;display:flex;align-items:center;justify-content:center}
-.aug-fit-ch li b{font-size:.84cqi;font-weight:600;letter-spacing:-.02em;line-height:1.25}
-.aug-fit-ch li>span{font-size:.76cqi;color:#8e9299}
-.aug-fit-chart{display:block;width:100%;height:auto;margin:1.6cqi 0 1.2cqi}
-.aug-fit-range{display:flex;flex-wrap:wrap;gap:.4cqi}
-.aug-fit-range li{padding:.4cqi .85cqi;border-radius:1.2cqi;background:#eef3e9;font-size:.78cqi;font-weight:600;color:#5f6a58}
-.aug-fit-range li.aug-on{background:#4F8A3C;color:#fff}
+.aug-fit-k{font-size:.82cqi;font-weight:600;color:#4F8A3C;letter-spacing:-.01em}
+.aug-fit-h3{margin-top:.6cqi !important;font-size:1.8cqi;font-weight:450;letter-spacing:-.05em;line-height:1.12}
+.aug-fit-p{margin-top:1cqi !important;font-size:.95cqi;line-height:1.5;letter-spacing:-.012em;color:#5c5a66;max-width:38cqi}
+.aug-fit-l{margin-top:1.6cqi !important;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.1cqi 2cqi}
+.aug-fit-l li{display:flex;flex-direction:column;gap:.25cqi;padding-top:.8cqi;border-top:1px solid rgba(61,107,44,.18)}
+.aug-fit-l b{font-size:.95cqi;font-weight:600;letter-spacing:-.02em}
+.aug-fit-l li>span{font-size:.84cqi;line-height:1.45;color:#6f7278;letter-spacing:-.01em}
+/* the rest of the board, in words across: a thin rule in each card's colour over its name and one line */
+.aug-fit-words{margin-top:2.4cqi;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2cqi}
+.aug-fit-words li{display:flex;flex-direction:column;gap:.4cqi;padding-top:1cqi;border-top:2px solid var(--b)}
+.aug-fit-words b{font-size:1.05cqi;font-weight:600;letter-spacing:-.02em}
+.aug-fit-words span{font-size:.86cqi;line-height:1.45;color:#6f7278;letter-spacing:-.01em}
 
 /* and much more: on the night, the card arc of the app's depth cards */
 .aug-more-s{padding:7.4cqi 5.8cqi 4cqi;background:#05080c;color:var(--white)}
@@ -1614,11 +1716,12 @@ const css = `
 
 /* how it works: three numbered steps on the pale lilac */
 .aug-how{margin:7.4cqi 5.8cqi 0;padding:5.4cqi 4.6cqi 5cqi;border-radius:3cqi;background:linear-gradient(160deg,var(--lilac),#ebe5fb)}
-.aug-steps{margin-top:3.6cqi !important;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3cqi;counter-reset:none}
-.aug-steps li{display:flex;flex-direction:column;gap:.9cqi;padding-top:1.6cqi;border-top:1px solid rgba(94,75,176,.22)}
-.aug-step-n{font-size:4.6cqi;font-weight:500;letter-spacing:-.07em;line-height:1;color:var(--deep);font-variant-numeric:tabular-nums}
-.aug-steps b{font-size:1.5cqi;font-weight:500;letter-spacing:-.035em;line-height:1.15}
-.aug-steps li>span:last-child{font-size:.98cqi;line-height:1.5;color:#5c5a66;letter-spacing:-.01em;max-width:24cqi}
+/* the words on the left, the layer stack on the right */
+.aug-how{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);grid-template-rows:auto auto 1fr;column-gap:4cqi;align-items:start}
+.aug-how>.aug-tag{grid-column:1;justify-self:start}
+.aug-how>.aug-h2{grid-column:1}
+.aug-how-p{grid-column:1;margin-top:2cqi !important;font-size:1.15cqi;line-height:1.55;letter-spacing:-.012em;color:#5c5a66;max-width:36cqi}
+.aug-how-stack{grid-column:2;grid-row:1 / span 3;align-self:center;min-width:0}
 
 /* privacy: back on the night */
 .aug-private{padding:7.4cqi 5.8cqi 0}
@@ -1784,47 +1887,35 @@ const css = `
   .aug-wear p{font-size:3.4cqi}
   .aug-wear ul{gap:1.8cqi}
   .aug-wear li{height:8cqi;padding:0 3.2cqi;border-radius:4cqi;font-size:3.2cqi}
-  .aug-fit{padding:16cqi 5cqi 16cqi}
-  .aug-fit-in{border-radius:8cqi;padding:12cqi 6cqi 8cqi}
-  .aug-fit-h{flex-direction:column;align-items:flex-start;gap:6cqi}
-  .aug-fit-mode{align-items:flex-start;text-align:left;max-width:none;gap:3cqi}
-  .aug-fit-mode p{font-size:3.6cqi}
-  .aug-fit-bar{padding:1.2cqi;border-radius:6cqi}
-  .aug-fit-bar i{padding:2cqi 4cqi;border-radius:5cqi;font-size:3.3cqi}
-  .aug-fit-food{grid-template-columns:1fr;gap:9cqi;margin-top:9cqi}
-  .aug-fit-room{aspect-ratio:1/1.32;border-radius:7cqi}
-  .aug-fit-plates{left:14%;right:14%;top:12%}
-  .aug-fit-for{left:5cqi;top:5cqi;padding:1.4cqi 3cqi;border-radius:5cqi;font-size:3.1cqi}
-  .aug-fit-plan{left:5.5cqi;right:5.5cqi;bottom:15cqi;gap:1.6cqi}
-  .aug-fit-t{font-size:7cqi}
-  .aug-fit-pl{font-size:3.4cqi}
-  .aug-fit-sw{left:5.5cqi;right:auto;bottom:5.5cqi;gap:3cqi}
-  .aug-fit-sw button{width:6.4cqi;height:6.4cqi;box-shadow:0 0 0 .6cqi rgba(255,255,255,.5)}
-  .aug-fit-sw button[aria-pressed="true"]{box-shadow:0 0 0 .9cqi #fff}
-  .aug-fit-k{font-size:3.3cqi}
-  .aug-fit-h3{margin-top:2.6cqi !important;font-size:7.6cqi}
-  .aug-fit-p{margin-top:4cqi !important;font-size:3.9cqi;max-width:none}
-  .aug-fit-l{margin-top:7cqi !important;grid-template-columns:1fr;gap:5cqi}
-  .aug-fit-l li{gap:1.4cqi;padding-top:3.6cqi}
-  .aug-fit-l b{font-size:4.3cqi}
-  .aug-fit-l li>span{font-size:3.6cqi}
-  .aug-fit-cards{margin-top:11cqi;grid-template-columns:repeat(2,minmax(0,1fr));gap:7cqi 4cqi}
-  .aug-fit-card{gap:3cqi}
-  .aug-fit-tile{aspect-ratio:1/1.42;border-radius:5.5cqi;font-size:3.2cqi}
-  .aug-fit-art{width:50%;bottom:15%}
-  .aug-fit-card figcaption{font-size:3.3cqi}
-  .aug-fit-more{margin-top:10cqi;grid-template-columns:minmax(0,1fr);gap:5cqi}
-  .aug-fit-ch,.aug-fit-hist{border-radius:7cqi;padding:6cqi}
-  .aug-fit-sub{font-size:5cqi}
-  .aug-fit-ch>p,.aug-fit-hist>p{margin-top:2cqi !important;font-size:3.6cqi;max-width:none}
-  .aug-fit-ch ul{margin-top:5cqi !important;display:flex;gap:3cqi;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin-right:-6cqi !important;padding-right:6cqi}
-  .aug-fit-ch li{flex:0 0 30cqi;scroll-snap-align:start;gap:1cqi}
-  .aug-fit-ch-tile{border-radius:5cqi;margin-bottom:1cqi}
-  .aug-fit-ch li b{font-size:3.3cqi}
-  .aug-fit-ch li>span{font-size:3cqi}
-  .aug-fit-chart{margin:5cqi 0 4cqi}
-  .aug-fit-range{gap:1.4cqi;flex-wrap:nowrap}
-  .aug-fit-range li{padding:1.3cqi 2.4cqi;border-radius:4cqi;font-size:2.9cqi;white-space:nowrap}
+  .aug-fit{padding:10cqi 4cqi}
+  .aug-fit-in{border-radius:7cqi;padding:8cqi 5cqi 6cqi}
+  .aug-fit .aug-h2{font-size:8.6cqi}
+  .aug-fit-h{flex-direction:column;align-items:flex-start;gap:4cqi}
+  .aug-fit-mode{flex-direction:row;align-items:center;text-align:left;gap:3cqi}
+  .aug-fit-mode p{font-size:3.2cqi}
+  .aug-fit-bar{padding:1cqi;border-radius:6cqi}
+  .aug-fit-bar i{padding:1.6cqi 3.4cqi;border-radius:5cqi;font-size:3.1cqi}
+  .aug-fit-food{grid-template-columns:1fr;gap:6cqi;margin-top:6cqi}
+  .aug-fit-room{aspect-ratio:1/.9;border-radius:6cqi}
+  .aug-fit-plates{right:3%;top:16%;width:52%}
+  .aug-fit-for{left:4.5cqi;top:4.5cqi;padding:1.2cqi 2.6cqi;border-radius:5cqi;font-size:2.9cqi}
+  .aug-fit-plan{left:4.5cqi;width:44%;bottom:14cqi;gap:1.2cqi}
+  .aug-fit-t{font-size:5.6cqi}
+  .aug-fit-pl{font-size:3cqi}
+  .aug-fit-sw{left:4.5cqi;bottom:5cqi;gap:2.6cqi}
+  .aug-fit-sw button{width:5.6cqi;height:5.6cqi;box-shadow:0 0 0 .5cqi rgba(255,255,255,.5)}
+  .aug-fit-sw button[aria-pressed="true"]{box-shadow:0 0 0 .8cqi #fff}
+  .aug-fit-k{font-size:3.1cqi}
+  .aug-fit-h3{margin-top:1.6cqi !important;font-size:6cqi}
+  .aug-fit-p{margin-top:2.6cqi !important;font-size:3.6cqi;max-width:none}
+  .aug-fit-l{margin-top:4cqi !important;gap:3.4cqi 4cqi}
+  .aug-fit-l li{gap:.8cqi;padding-top:2.4cqi}
+  .aug-fit-l b{font-size:3.6cqi}
+  .aug-fit-l li>span{font-size:3.1cqi}
+  .aug-fit-words{margin-top:7cqi;grid-template-columns:repeat(2,minmax(0,1fr));gap:5cqi 4cqi}
+  .aug-fit-words li{gap:1cqi;padding-top:2.6cqi}
+  .aug-fit-words b{font-size:3.6cqi}
+  .aug-fit-words span{font-size:3.1cqi}
   .aug-more-s{padding:20cqi 5cqi 6cqi}
   .aug-more-arc{margin-top:6cqi}
   .aug-care{padding:20cqi 5cqi 8cqi;grid-template-columns:1fr;gap:10cqi}
@@ -1854,11 +1945,13 @@ const css = `
   .aug-hp-care span{font-size:3.1cqi}
   .aug-hp-deck{height:660px}
   .aug-how{margin:16cqi 5cqi 0;padding:12cqi 7cqi 10cqi;border-radius:8cqi}
-  .aug-steps{grid-template-columns:1fr;gap:9cqi;margin-top:9cqi !important}
-  .aug-steps li{gap:2.6cqi;padding-top:5cqi}
-  .aug-step-n{font-size:14cqi}
-  .aug-steps b{font-size:6cqi}
-  .aug-steps li>span:last-child{font-size:3.8cqi;max-width:none}
+  .aug-how{display:block}
+  .aug-how-p{margin-top:5cqi !important;font-size:3.9cqi;max-width:none}
+  /* on a phone the stack stands over its list, at its own size */
+  .aug-how-stack{margin-top:2cqi}
+  .aug-how-stack .lys-root{grid-template-columns:1fr;height:auto;gap:4cqi}
+  .aug-how-stack .lys-stack{height:236px}
+  .aug-how-stack .lys-list{height:216px}
   .aug-private{padding:20cqi 5cqi 0}
   .aug-private-in{border-radius:8cqi;padding:12cqi 7cqi}
   .aug-private-p{margin-top:5cqi !important;max-width:none;font-size:3.8cqi}
@@ -1877,7 +1970,19 @@ const css = `
   .aug-q p{padding:0 0 5cqi;font-size:3.8cqi;max-width:none}
 }
 
+@container (max-width:900px){
+  .aug-mind-media::after{background:linear-gradient(180deg,rgba(46,21,6,.9) 0%,rgba(74,34,10,.78) 50%,rgba(46,21,6,.9) 100%)}
+  .aug-mind-in{grid-template-columns:1fr;gap:24px;padding:48px 5cqi 32px}
+  .aug-mind-feel{width:100%}
+}
+@container (max-width:520px){
+  .aug-mind-btn{height:52px;padding:0 22px !important;font-size:15.5px}
+}
+
 @media (prefers-reduced-motion:reduce){
+  .aug-mind .aug-rv,.aug-kw>span,.aug-mind-chips button,.aug-mind-btn{transition:none !important}
+  .aug-mind-new{animation:none}
+  .aug-mind-media img{transform:none !important}
   .aug-hero{--k:1;--lit:1;--fl:.72}
   .aug-rv,.aug-stack>span,.aug-pill,.aug-case-m svg,.aug-bar i,.aug-btn,.aug-btn-a i{transition:none}
   .aug-long,.aug-case-t li,.aug-end-w.aug-in span,.aug-pill-3:hover .aug-long svg,.aug-case::before{animation:none}
