@@ -98,7 +98,13 @@ def setup(service: str) -> None:
     console.addFilter(_RequestId())
     root.addHandler(console)
     if settings.loki_url and settings.loki_user and settings.loki_token:
-        labels = {"service": os.environ.get("RAILWAY_SERVICE_NAME") or service, "env": settings.env}
+        # `app` as well as `service`: one Grafana Cloud stack holds more than one product's logs, and both
+        # have an "api" and a "worker".
+        labels = {
+            "app": "veyahealth",
+            "service": os.environ.get("RAILWAY_SERVICE_NAME") or service,
+            "env": settings.env,
+        }
         loki = LokiHandler(settings.loki_url, settings.loki_user, settings.loki_token, labels)
         loki.setFormatter(JsonFormatter(service))
         loki.addFilter(_RequestId())

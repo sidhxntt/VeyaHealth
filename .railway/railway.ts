@@ -6,7 +6,7 @@
 //
 //   railway config plan     what would change (read-only)
 //   railway config apply    make it so
-import { defineRailway, github, postgres, preserve, project, redis, service } from "railway/iac";
+import { bucket, defineRailway, github, postgres, preserve, project, redis, service } from "railway/iac";
 
 const REPO = "sidhxntt/VeyaHealth";
 const BRANCH = "main";
@@ -14,6 +14,11 @@ const BRANCH = "main";
 export default defineRailway(() => {
   const db = postgres("postgres");
   const cache = redis("redis");
+  // Railway's own object storage, in Singapore (the closest region to the people using the app):
+  // the documents people upload, and the nightly database dumps. Each bucket's S3 credentials are set
+  // on the services that use it.
+  const documents = bucket("documents", { region: "sin" });
+  const backups = bucket("backups", { region: "sin" });
 
   // Everything the API and the worker both need. Each runs the same image with a different command.
   const backend = {
@@ -38,9 +43,10 @@ export default defineRailway(() => {
     // Care+ and document reading.
     ANTHROPIC_API_KEY: preserve(),
 
-    // Documents in S3 (ap-south-1, no endpoint: the real thing).
-    S3_BUCKET: "veyahealth-documents",
-    S3_REGION: "ap-south-1",
+    // Documents in the "documents" bucket above.
+    S3_BUCKET: preserve(),
+    S3_ENDPOINT: preserve(),
+    S3_REGION: preserve(),
     S3_ACCESS_KEY: preserve(),
     S3_SECRET_KEY: preserve(),
 
@@ -79,6 +85,7 @@ export default defineRailway(() => {
   // public /health/ready every minute.
   const alloy = service("alloy", {
     source: github(REPO, { branch: BRANCH, rootDirectory: "server/ops/railway-alloy" }),
+    deploy: { restartPolicyType: "ALWAYS" },
     env: {
       API_METRICS_TARGET: `${api.env.RAILWAY_PRIVATE_DOMAIN}:8000`,
       WORKER_METRICS_TARGET: `${worker.env.RAILWAY_PRIVATE_DOMAIN}:9464`,
@@ -90,21 +97,20 @@ export default defineRailway(() => {
     },
   });
 
-  // Runs and exits. Two settings the authoring file can't carry, set on the service itself: its schedule
-  // (`30 21 * * *`, 03:00 India time) and "restart: never", so a finished run isn't started again. Alloy's
-  // "restart: always" is set the same way.
+  // Runs once a night (03:00 India time) and exits; nothing restarts it when it does.
   const backup = service("backup", {
     source: github(REPO, { branch: BRANCH, rootDirectory: "server/ops/railway-backup" }),
+    deploy: { cronSchedule: "30 21 * * *", restartPolicyType: "NEVER" },
     env: {
       DATABASE_URL: db.env.DATABASE_URL,
-      BUCKET: "veyahealth-backups",
-      S3_ENDPOINT: "https://s3.ap-south-1.amazonaws.com",
-      AWS_DEFAULT_REGION: "ap-south-1",
+      BUCKET: preserve(),
+      S3_ENDPOINT: preserve(),
+      AWS_DEFAULT_REGION: preserve(),
       AWS_ACCESS_KEY_ID: preserve(),
       AWS_SECRET_ACCESS_KEY: preserve(),
       KEEP_DAYS: "30",
     },
   });
 
-  return project("veya-health", { resources: [db, cache, api, worker, alloy, backup] });
+  return project("veya-health", { resources: [db, cache, documents, backups, api, worker, alloy, backup] });
 });
