@@ -1,5 +1,5 @@
 # Veya Health API and worker. One image, two commands (see docker-compose.yml).
-FROM python:3.13-slim AS base
+FROM python:3.15-slim AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
