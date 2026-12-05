@@ -1,5 +1,5 @@
 "use client";
-// Construct Design · drift (its landscape), as the background of VeyaWell's hero: the same night the app's splash
+// Construct Design · drift (its landscape), as the background of Veya Health's hero: the same night the app's splash
 // shows. Its motion is tuned by hand: leave the physics. https://www.tobiadonadon.com/projects/construct/design?block=drift
 //
 // Last night as a place, painted in code: a petrol sky with stars that twinkle and thin out towards morning, a

@@ -1,62 +1,101 @@
 # Local development: `make up` (or `docker compose up --build`).
-# API on http://localhost:8000 (docs at /docs), Postgres on localhost:5433.
+# API on http://localhost:8000 (docs at /docs), Postgres on localhost:5433, document storage (RustFS) on :9000.
 
 # Project name in Docker Desktop (otherwise it would be the folder name, "server").
-name: veyawell-server
+name: veyahealth-server
 
 x-app: &app
   build:
     context: .
     args:
       UV_EXTRA: "--dev"
-  image: veyawell-server:dev
+  image: veyahealth-server:dev
   env_file:
     - path: .env
       required: false
   environment: &app-env
     ENV: development
-    DATABASE_URL: postgresql+asyncpg://veyawell:veyawell@db:5432/veyawell
+    DATABASE_URL: postgresql+asyncpg://veyahealth:veyahealth@db:5432/veyahealth
     REDIS_URL: redis://redis:6379/0
-    TEST_DATABASE_URL: postgresql+asyncpg://veyawell:veyawell@db:5432/veyawell_test
+    TEST_DATABASE_URL: postgresql+asyncpg://veyahealth:veyahealth@db:5432/veyahealth_test
     TEST_REDIS_URL: redis://redis:6379/15
     STORAGE_DIR: /data/storage
+    # Documents go to the local S3 stand-in (RustFS below). Live: real S3, S3_ENDPOINT unset.
+    S3_ENDPOINT: http://storage:9000
+    S3_BUCKET: veyahealth-documents
+    S3_ACCESS_KEY: veyahealth
+    S3_SECRET_KEY: veyahealth-secret
+    # Plain lines for `make logs`; `make observe` sets it to true so Loki gets one JSON object per line.
+    LOG_JSON: ${LOG_JSON:-false}
   volumes:
     - ./app:/app/app
     - ./migrations:/app/migrations
     - ./tests:/app/tests
+    # Fixtures the app's tests read too, so both sides of a rule are checked against one
+    # list: shared/care-safety.json is the phrases Care+ must screen as a crisis.
+    - ../shared:/app/shared:ro
+    # Apple keys (.p8), never in the image or git: APPLE_SIGNIN_KEY_PATH and APNS_KEY_PATH point in here.
+    - ./secrets:/app/secrets:ro
     - storage:/data/storage
   depends_on:
     db:
       condition: service_healthy
     redis:
       condition: service_healthy
+    storage-init:
+      condition: service_completed_successfully
 
 services:
   db:
     image: postgres:17-alpine
     environment:
-      POSTGRES_USER: veyawell
-      POSTGRES_PASSWORD: veyawell
-      POSTGRES_DB: veyawell
+      POSTGRES_USER: veyahealth
+      POSTGRES_PASSWORD: veyahealth
+      POSTGRES_DB: veyahealth
     ports:
       - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./docker/init-db.sh:/docker-entrypoint-initdb.d/10-test-db.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U veyawell -d veyawell"]
+      test: ["CMD-SHELL", "pg_isready -U veyahealth -d veyahealth"]
       interval: 3s
       timeout: 3s
       retries: 20
 
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    # Saved to disk, so queued jobs and finished-job results (for /admin) survive a restart.
+    volumes: [redisdata:/data]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 3s
       timeout: 3s
       retries: 20
+
+  # Local stand-in for S3 (documents). RustFS speaks the S3 API. Console on http://localhost:9001
+  # (veyahealth / veyahealth-secret).
+  storage:
+    image: rustfs/rustfs:1.0.7
+    environment:
+      RUSTFS_ACCESS_KEY: veyahealth
+      RUSTFS_SECRET_KEY: veyahealth-secret
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports: ["9000:9000", "9001:9001"]
+    volumes: [storagedata:/data]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Makes the documents bucket once storage is up (curl signs the S3 request itself; safe to repeat).
+  storage-init:
+    image: rustfs/rustfs:1.0.7
+    depends_on:
+      storage: { condition: service_healthy }
+    entrypoint: ["sh", "-c", "curl -fsS -X PUT --aws-sigv4 aws:amz:us-east-1:s3 --user veyahealth:veyahealth-secret http://storage:9000/veyahealth-documents || curl -fsS --aws-sigv4 aws:amz:us-east-1:s3 --user veyahealth:veyahealth-secret -I http://storage:9000/veyahealth-documents"]
+    restart: "no"
 
   # Runs migrations once, then exits; api and worker wait for it.
   migrate:
@@ -73,6 +112,7 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # Its /metrics is on 9464 inside this network only (Prometheus reads it); never published.
   worker:
     <<: *app
     command: ["arq", "app.worker.WorkerSettings", "--watch", "app"]
@@ -82,13 +122,65 @@ services:
       migrate:
         condition: service_completed_successfully
 
-  # `make tools`: browse the database at http://localhost:8080 (server db, user and password veyawell).
+  # `make tools`: browse the database at http://localhost:8080 (server db, user and password veyahealth).
   adminer:
     image: adminer:latest
     ports: ["8080:8080"]
     depends_on: [db]
     profiles: [tools]
 
+  # ---------------------------------------------------------------- observability (`make observe`)
+  # Prometheus reads /metrics from the API (8000) and the worker (9464); Alloy ships their logs to Loki; Grafana
+  # shows both on the "Veya Health" dashboard at http://localhost:3001.
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    profiles: [observability]
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=15d"]
+    volumes:
+      - ./ops/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheusdata:/prometheus
+    ports: ["9090:9090"]
+
+  loki:
+    image: grafana/loki:3.7.11
+    profiles: [observability]
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ./ops/observability/loki.yaml:/etc/loki/loki.yaml:ro
+      - lokidata:/loki
+    ports: ["3100:3100"]
+
+  alloy:
+    image: grafana/alloy:v1.22.0
+    profiles: [observability]
+    command: ["run", "/etc/alloy/config.alloy", "--server.http.listen-addr=0.0.0.0:12345"]
+    volumes:
+      - ./ops/observability/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on: [loki]
+    ports: ["12345:12345"]
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    profiles: [observability]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/veyahealth.json
+    volumes:
+      - ./ops/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    depends_on: [prometheus, loki]
+    ports: ["3001:3000"]
+
 volumes:
   pgdata:
+  redisdata:
   storage:
+  storagedata:
+  prometheusdata:
+  lokidata:
+  grafanadata:

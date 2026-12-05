@@ -1,4 +1,4 @@
-"""VeyaWell fitness challenge art: five 3D icons in the challenge cards' style (soft glossy clay, bevelled,
+"""Veya Health fitness challenge art: five 3D icons in the challenge cards' style (soft glossy clay, bevelled,
 blue / yellow / orange / white), rendered with Cycles as transparent layers for Lottie.
 
 python3.11 scene.py <name> <outdir> [samples] [size]

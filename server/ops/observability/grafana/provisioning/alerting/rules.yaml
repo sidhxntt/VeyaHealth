@@ -1,0 +1,292 @@
+# Grafana-managed alert rules for `make observe` (Grafana loads them at start; they show under
+# Alerting › Alert rules, folder "Veya Health"). Metric names come from the API's and worker's /metrics
+# (all start veyahealth_). Grafana Cloud gets the same rules from ops/grafana-cloud/alert-rules.yaml: change
+# both together. veyahealth_jobs_total's own `job` label (the ARQ job) reaches Prometheus as `task`,
+# because `job` there is the scrape target (api or worker).
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: Veya Health API
+    folder: Veya Health
+    interval: 1m
+    rules:
+      - uid: vh-http-5xx-share
+        title: "Server errors above 1%"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 900, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "((sum(rate(veyahealth_http_requests_total{job=\"api\",status=~\"5..\"}[5m])) or vector(0)) / sum(rate(veyahealth_http_requests_total{job=\"api\"}[5m]))) and on() (sum(increase(veyahealth_http_requests_total{job=\"api\",status=~\"5..\"}[5m])) >= 3)"
+              instant: true
+              range: false
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0.01] }
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        dashboardUid: veyahealth
+        panelId: 4
+        labels:
+          severity: critical
+        annotations:
+          summary: "More than 1% of API requests are failing with a 5xx."
+          description: "Over 1% of requests (and at least 3) answered 5xx for 5 minutes. Look at the \"Server errors by route\" and \"Requests per second\" panels to see which route, then the \"Errors and warnings\" logs panel (each line carries a request_id, the same X-Request-Id the app got back) and Sentry for the stack. A Postgres or Redis outage shows up here first; check /health/ready."
+        isPaused: false
+      - uid: vh-http-p95-latency
+        title: "Requests slow (p95 over 1 s)"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 900, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "histogram_quantile(0.95, sum by (le) (rate(veyahealth_http_request_duration_seconds_bucket{job=\"api\",route!~\"/metrics|/v1/care/.*\"}[5m])))"
+              instant: true
+              range: false
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [1] }
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        dashboardUid: veyahealth
+        panelId: 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "The slowest 5% of API requests take over a second."
+          description: "p95 latency has been above 1 s for 10 minutes (Care+'s routes are left out: they wait on Claude). The \"Slowest routes (95th percentile)\" panel shows which route. Then check the \"CPU\" and \"Memory\" panels, and the slow route's log lines (each carries `ms`). A slow Postgres or storage (S3) shows up on every route at once."
+        isPaused: false
+      - uid: vh-care-errors
+        title: "Care+ errors"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 900, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "sum(increase(veyahealth_care_requests_total{result=\"error\"}[10m]))"
+              instant: true
+              range: false
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [3] }
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        dashboardUid: veyahealth
+        panelId: 8
+        labels:
+          severity: warning
+        annotations:
+          summary: "Care+ failed more than 3 times in 10 minutes."
+          description: "Calls to Anthropic are failing. See the \"Care+ answers\" panel and the API's error lines in the logs: the status says whether it is the key (401, ANTHROPIC_API_KEY), credit or rate limits (429), or an Anthropic outage (5xx, check status.anthropic.com). FEATURE_CARE=false switches Care+ off in the app (503) until it is fixed."
+        isPaused: false
+      - uid: vh-api-down
+        title: "API down"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 900, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "min(up{job=\"api\"})"
+              instant: true
+              range: false
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+        for: 2m
+        noDataState: Alerting
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus has not been able to scrape the API for 2 minutes."
+          description: "The API is down or unreachable. Check the process or container (it restarts if /health fails), its last log lines, and /health/ready (Postgres or Redis down makes it answer 503). No data at all means the scraper itself (Prometheus locally, Alloy live) has stopped."
+        isPaused: false
+  - orgId: 1
+    name: Veya Health worker
+    folder: Veya Health
+    interval: 1m
+    rules:
+      - uid: vh-jobs-failing
+        title: "Background jobs failing"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 900, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "sum by (task) (increase(veyahealth_jobs_total{job=\"worker\",result=\"failed\"}[15m]))"
+              instant: true
+              range: false
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        dashboardUid: veyahealth
+        panelId: 12
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.task }} failed in the last 15 minutes."
+          description: "A document reading, push or cleanup job threw (each try counts; ARQ tries each job twice, max_tries in app/worker.py). See the \"Jobs finished\" panel, the worker's error lines in the logs, and Sentry for the stack. A document whose job ran out of tries shows as failed in the app, and POST /v1/documents/{document_id}/retry reads it again once the cause is fixed. GET /admin/jobs lists the failed jobs and POST /admin/jobs/{id}/retry runs one again."
+        isPaused: false
+      - uid: vh-queue-backing-up
+        title: "Queue backing up"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 900, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "max(veyahealth_queue_jobs{job=\"worker\"})"
+              instant: true
+              range: false
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [50] }
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        dashboardUid: veyahealth
+        panelId: 11
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 50 jobs have been waiting in the queue for 15 minutes."
+          description: "The worker is not keeping up, or is stuck. See \"Queue length\" and \"Jobs finished\" (is it finishing any?), then the worker's logs and its \"CPU\" and \"Memory\". Document reading is the slow job (up to 180 s each, 4 at a time): a burst of uploads clears on its own, a line that never falls means the worker is stuck and wants a restart. Waiting jobs stay in Redis meanwhile."
+        isPaused: false
+      - uid: vh-worker-down
+        title: "Worker down"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 900, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "min(up{job=\"worker\"})"
+              instant: true
+              range: false
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+        for: 2m
+        noDataState: Alerting
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus has not been able to scrape the worker for 2 minutes."
+          description: "The worker is down, so lab reports and prescriptions are not read, pushes are not sent and cleanup is not running; jobs pile up in Redis until it is back. Check the worker process and its last log lines (Redis unreachable stops it too). No data at all means the scraper itself has stopped."
+        isPaused: false
+      - uid: vh-push-failures
+        title: "Push notifications failing"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 900, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "(sum by (environment) (increase(veyahealth_push_notifications_total{result=\"failed\"}[15m])) / sum by (environment) (increase(veyahealth_push_notifications_total[15m]))) and on(environment) (sum by (environment) (increase(veyahealth_push_notifications_total{result=\"failed\"}[15m])) >= 3)"
+              instant: true
+              range: false
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0.1] }
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        dashboardUid: veyahealth
+        panelId: 13
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 10% of {{ $labels.environment }} pushes failed in the last 15 minutes."
+          description: "APNs refused at least 3 notifications. See the \"Push notifications\" panel and the worker's send_push_job lines for APNs's reason: 403 is the APNs key or team id, BadDeviceToken a sandbox token sent to production (or the other way round), 410 a device that removed the app (a few of those are normal; their tokens are dropped). Check the APNs key and that the topic is in.veyastudio.veyahealth."
+        isPaused: false
+      - uid: vh-document-failures
+        title: "Document reading failing"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 3600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "(sum(increase(veyahealth_documents_total{result=\"failed\"}[1h])) / sum(increase(veyahealth_documents_total[1h]))) and on() (sum(increase(veyahealth_documents_total{result=\"failed\"}[1h])) >= 3)"
+              instant: true
+              range: false
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0.25] }
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        dashboardUid: veyahealth
+        panelId: 14
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than a quarter of the documents read in the last hour failed."
+          description: "At least 3 lab reports or prescriptions, and over 25% of them, could not be read in the last hour. A blurry photo now and then is expected; this many usually means Tesseract or the PDF reader is failing, or storage (S3) cannot be reached. See the \"Documents read\" panel by kind, the worker's process_document_job lines and Sentry. FEATURE_DOCUMENT_READING=false switches it off in the app while it is fixed."
+        isPaused: false

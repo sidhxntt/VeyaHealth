@@ -1,0 +1,11 @@
+# Local Prometheus (`make observe`): reads the API's and the worker's /metrics every 15 seconds.
+# Both run with no METRICS_TOKEN locally; set one and add `authorization: { credentials: <token> }` to each job.
+global:
+  scrape_interval: 15s
+scrape_configs:
+  - job_name: api
+    metrics_path: /metrics
+    static_configs: [{ targets: ["api:8000"] }]
+  - job_name: worker
+    metrics_path: /metrics
+    static_configs: [{ targets: ["worker:9464"] }]

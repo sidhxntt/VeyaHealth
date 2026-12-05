@@ -16,6 +16,9 @@ class Change(BaseModel):
     updated_at: datetime = Field(description="When the device last changed it (newer wins)")
     deleted: bool = False
     payload: dict[str, Any] | None = None
+    # The profile and settings only: when each key in `payload` changed (missing keys use `updated_at`). They merge
+    # key by key; a null value removes the key.
+    key_times: dict[str, datetime] | None = None
 
     @field_validator("payload")
     @classmethod
@@ -28,7 +31,12 @@ class Change(BaseModel):
 
 
 class PushRequest(BaseModel):
-    changes: list[Change] = Field(max_length=500)
+    # Each one is checked on its own (see `Change`): one the server can't take is skipped and reported in
+    # `skipped`, and the rest still sync.
+    changes: list[dict[str, Any]] = Field(max_length=500, description="Changes, each shaped like `Change`")
+    # The app recorded each deletion when it was made (not worked out from a record being missing), or the person
+    # chose "Delete all my data": many deletions at once aren't held back.
+    explicit_deletes: bool = False
 
 
 class Rejected(BaseModel):
@@ -48,9 +56,20 @@ class ServerChange(BaseModel):
     seq: int
 
 
+class Skipped(BaseModel):
+    """A change the server couldn't take. `reason`: `unknown_kind` (a newer app's kind; send it again after a server
+    update), `too_large`, `invalid`, or `mass_delete` (held back: too many deletions at once)."""
+
+    kind: str
+    id: str
+    reason: str
+    message: str
+
+
 class PushResponse(BaseModel):
     accepted: int
     rejected: list[Rejected]
+    skipped: list[Skipped] = []
     cursor: int
 
 

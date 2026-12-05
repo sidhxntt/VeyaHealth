@@ -31,11 +31,18 @@ class Extracted(BaseModel):
     results: list[LabResult] = Field(default_factory=list)
     items: list[PrescribedItem] = Field(default_factory=list)
     method: str = Field(default="rules", description="model or rules")
+    # What wasn't read, said plainly ("Only the first 10 of 14 pages were read."), so nothing is cut off silently.
+    notes: list[str] = Field(default_factory=list)
+    # The same file was added before: the app's id for that document (its `group_id`, or its `client_id`).
+    duplicate_of: str | None = None
 
 
 class DocumentOut(BaseModel):
     id: uuid.UUID
     client_id: str | None
+    group_id: str | None = None
+    page_index: int | None = None
+    page_count: int | None = None
     kind: str
     status: str
     content_type: str

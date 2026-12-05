@@ -18,3 +18,6 @@ backup-*.tar.gz
 
 # Built by client/scripts/foods/sr.py on the way to Foods.json
 client/scripts/foods/usda.json
+
+# Scratch: files kept aside while reworking a screen; never shipped.
+_to_delete/

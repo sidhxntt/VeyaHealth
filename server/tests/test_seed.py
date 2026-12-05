@@ -2,12 +2,14 @@
 
 import json
 from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from httpx import AsyncClient
 from sqlalchemy import func, select
 
 from app.db import SessionLocal
 from app.models import Document, Record
+from app.seed import days as day_keys
 from app.seed import fitness, metrics
 from app.seed.__main__ import DATA, seed, shift, wipe
 from tests.conftest import bearer
@@ -47,6 +49,39 @@ def test_dates_move_by_whole_days() -> None:
         "nested": [{"at": "2026-11-16T03:38:00.000Z"}],
         "text": "2026",
     }
+
+
+def test_day_stamps_become_keys_once() -> None:
+    # Local midnight in India on 13 Nov, as older exports hold it, becomes noon UTC on 13 Nov.
+    old = {"day": "2026-11-12T18:30:00.000Z", "minute": 480, "takenAt": "2026-11-13T03:31:00.000Z"}
+    new = day_keys.normalize("dose_log", old)
+    assert new == {"day": "2026-11-13T12:00:00.000Z", "minute": 480, "takenAt": "2026-11-13T03:31:00.000Z"}
+    assert day_keys.normalize("dose_log", new) == new
+    # Midnight in New York (another device) is still its own date.
+    assert day_keys.normalize("challenge_log", {"date": "2026-11-13T05:00:00.000Z"})["date"] == "2026-11-13T12:00:00.000Z"
+    # Food's moment gives its date in India; moments elsewhere are left alone.
+    assert day_keys.normalize("food_entry", {"day": "2026-11-13T14:30:00.000Z"})["day"] == "2026-11-13T12:00:00.000Z"
+    assert day_keys.normalize("symptom_note", {"createdAt": "2026-11-12T18:30:00.000Z"}) == {"createdAt": "2026-11-12T18:30:00.000Z"}
+
+
+def test_keys_move_by_utc_days_and_moments_keep_their_clock() -> None:
+    # A key stays noon UTC; a 9:00 reminder in New York stays 9:00 across the 1 November change.
+    new_york = ZoneInfo("America/New_York")
+    assert day_keys.move("2026-10-30T12:00:00.000Z", 3, new_york) == "2026-11-02T12:00:00.000Z"
+    assert day_keys.move("2026-10-30T13:00:00.000Z", 3, new_york) == "2026-11-02T14:00:00.000Z"
+    # In India (no daylight saving) a moment moves by whole UTC days, as before.
+    assert day_keys.move("2026-11-13T03:38:00.000Z", 3) == "2026-11-16T03:38:00.000Z"
+
+
+def test_generated_fitness_days_are_keys() -> None:
+    fields = {**day_keys.STAMP_FIELDS, **day_keys.MOMENT_FIELDS}
+    checked = 0
+    for kind, _, payload in fitness.records(fitness.today()):
+        for field in fields.get(kind, ()):
+            if payload.get(field):
+                assert day_keys.is_key(day_keys.parse(payload[field])), (kind, field)
+                checked += 1
+    assert checked > 100
 
 
 def test_daily_numbers_match_the_app() -> None:
@@ -166,3 +201,26 @@ def test_fitness_profile_keeps_what_is_there() -> None:
     assert details["diet"] == "vegan" and details["fitnessOn"] is True and details["fitnessGoal"] == "loseFat"
     assert "diet.plan" in fitness.settings({}, date(2026, 11, 29))
     assert fitness.settings({"diet.plan": "{}"}, date(2026, 11, 29))["diet.plan"] == "{}"
+
+
+async def test_seeding_fills_in_an_account_that_signed_in_first(client: AsyncClient) -> None:
+    """Regression: the demo account was signed in to (and skipped through onboarding) before `make up` seeded it. The
+    seed must still give it the demo's name and finished onboarding, keeping what the phone set."""
+    tokens = await _demo(client)
+    an_hour_ago = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+    early = [
+        {"kind": "profile", "id": "me", "updated_at": an_hour_ago, "payload": {"profile.name": ""}},
+        {"kind": "setting", "id": "me", "updated_at": an_hour_ago, "payload": {"checks.fired": []}},
+    ]
+    assert (await client.post("/v1/sync/push", json={"changes": early}, headers=bearer(tokens))).json()["accepted"] == 2
+    await seed(reset=False)
+    pulled = {c["kind"]: c["payload"] for c in await _pull_all(client, tokens) if c["id"] == "me"}
+    demo = {r["kind"]: r["payload"] for r in DEMO["records"] if r["kind"] in ("profile", "setting")}
+    for kind, payload in demo.items():
+        for key, value in payload.items():
+            assert pulled[kind][key] == value, (kind, key)
+    assert pulled["setting"]["checks.fired"] == []
+    # A phone's stale change from before the seed doesn't undo it.
+    before_the_seed = (datetime.now(UTC) - timedelta(minutes=30)).isoformat()
+    stale = {**early[0], "payload": {"profile.name": "x"}, "key_times": {"profile.name": before_the_seed}}
+    assert (await client.post("/v1/sync/push", json={"changes": [stale]}, headers=bearer(tokens))).json()["accepted"] == 0

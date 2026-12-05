@@ -2,7 +2,7 @@
 // Construct Design · card-arc. Its motion is tuned by hand: leave the physics. https://www.tobiadonadon.com/projects/construct/design?block=card-arc
 
 /**
- * CARD ARC, with VeyaWell's cards
+ * CARD ARC, with Veya Health's cards
  *
  * A card picker shaped like the inside of a ring: tall cards stand on an arc, the ones at the sides lean in and grow a
  * little, the centre one sits highest, and at both ends the arc fades into ghost cards of frosted glass. Behind the
@@ -11,7 +11,7 @@
  * Turn it with the arrows, a drag (it carries your speed), a click on a side card, or the left and right keys; it
  * lands on a card with a small spring and says which one is chosen. Left alone it turns by itself every few seconds.
  *
- * VeyaWell's version: the cards are the app's depth cards (My Health's board: a gradient from the lighter shade to the
+ * Veya Health's version: the cards are the app's depth cards (My Health's board: a gradient from the lighter shade to the
  * card's colour, a lit top edge, white words), each a part of the app, in place of the design's halftone bank cards
  * (no dot screen); a card can carry the app's own 3D art for that part (a Lottie, `art`), drawn on the right between
  * its title and its words; the streaks are in the app's card colours; the site's font. The arc, its spring, the drag,

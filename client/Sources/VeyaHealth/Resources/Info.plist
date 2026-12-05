@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>in.veyastudio.veyahealth.reminders</string>
+	</array>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>Veya Health</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>GoogleClientID</key>
+	<string>$(GOOGLE_CLIENT_ID)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Veya Health uses the camera to scan your prescriptions and lab reports, and food barcodes and meals in My Fitness.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Veya Health uses Face ID to keep your health records private when you turn on the app lock.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Veya Health reads your sleep, steps, heart rate and workouts for Daily Metrics, and food logged in other apps and weigh-ins from your scale for My Fitness.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Veya Health saves the food and weigh-ins you log in My Fitness to Apple Health.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Veya Health talks to your development server on this network.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Care+ listens while you hold to speak, so you can ask your question out loud.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Care+ turns what you say into text so it can answer your question.</string>
+	<key>SentryDSN</key>
+	<string>$(SENTRY_DSN)</string>
+	<key>SentryDebugEnabled</key>
+	<string>$(SENTRY_DEBUG_ENABLED)</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>fetch</string>
+	</array>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchGround</string>
+	</dict>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>VeyaHealthAPIURL</key>
+	<string>$(VEYAHEALTH_API_URL)</string>
+</dict>
+</plist>

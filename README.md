@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="client/Sources/VeyaWell/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="120" alt="VeyaWell app icon">
+  <img src="client/Sources/VeyaHealth/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="120" alt="Veya Health app icon">
 </p>
 
-<h1 align="center">VeyaWell</h1>
+<h1 align="center">Veya Health</h1>
 
 <p align="center">
   A personal health companion for iPhone: your records, medicines, symptoms, cycle, mind and habits in one place,<br>
@@ -77,7 +77,7 @@ make up                 # start the backend and seed the demo account
 make run                # build and open the app on the simulator
 ```
 
-Everything the app shows comes from the backend, so start it with `make up` first. Both sign-in buttons sign in to the demo account (`demo@veyawell.app`) through the development sign-in. `SyncEngine` then pulls its records into SwiftData and pushes every change back.
+Everything the app shows comes from the backend, so start it with `make up` first. People sign in with Apple or Google; the session is kept in the Keychain, so the app reopens signed in. Debug builds also offer **Use the demo account** on the sign-in screen (the backend's development sign-in, `demo@veyahealth.app`, which doesn't exist in production), and `make dev` signs in to it for you. Google needs `GOOGLE_CLIENT_ID` set first (see `checklist.md`). `SyncEngine` then pulls its records into SwiftData and pushes every change back.
 
 ## Commands
 
@@ -91,9 +91,13 @@ Every command runs from the repo root. `make help` lists them all.
 | `make watch` | Rebuild and relaunch on every save in `Sources/` or `project.yml` |
 | `make phone` | Build, install and open on a paired iPhone (USB or Wi-Fi) |
 | `make build` | Build for the simulator only |
-| `make generate` | Regenerate `VeyaWell.xcodeproj` |
+| `make generate` | Regenerate `VeyaHealth.xcodeproj` |
 | `make simulators` / `make devices` | List simulators / paired devices |
 | `make clean` | Remove build output and the generated project |
+| `make dev` | Backend in Docker, then the app on the simulator signed in to the demo account (the default `make`) |
+| `make prod` | The Release build on the simulator, freshly installed |
+| `make test-app` | The app's unit tests |
+| `make ipa` / `make upload` | An App Store build in `client/.build/export`, then to TestFlight |
 
 Pick another simulator with `make run DEVICE="iPhone 17"`, or a specific phone with `make phone PHONE=<udid>`.
 
@@ -101,7 +105,8 @@ Pick another simulator with `make run DEVICE="iPhone 17"`, or a specific phone w
 
 | Command | What it does |
 |---|---|
-| `make up` | Start Postgres, Redis, the API and the worker, and seed the demo account. API on http://localhost:8000, docs at `/docs` |
+| `make up` | Start Postgres, Redis, document storage (RustFS), the API and the worker, and seed the demo account. API on http://localhost:8000, docs at `/docs` |
+| `make observe` | Everything plus Grafana, Prometheus, Loki and Alloy: the Veya Health dashboard and alert rules on http://localhost:3001 |
 | `make seed` | Put the demo account back exactly as `server/app/seed/demo.json` has it |
 | `make seed-fitness` | Fill the demo account's My Fitness (six months of food, weigh-ins and workouts, fitness goals, challenges, a recipe, a diet plan), keeping everything else |
 | `make wipe` | Empty the demo account but keep the user (`make seed` refills it) |
@@ -115,7 +120,7 @@ Pick another simulator with `make run DEVICE="iPhone 17"`, or a specific phone w
 .
 ├── client/                    iOS app
 │   ├── project.yml            XcodeGen spec (the .xcodeproj is generated, not committed)
-│   ├── Sources/VeyaWell/
+│   ├── Sources/VeyaHealth/
 │   │   ├── App/               app entry and navigation gestures
 │   │   ├── Design/            typography, colour, surfaces and the custom components
 │   │   ├── Models/            SwiftData models and the on-device health logic
@@ -137,13 +142,20 @@ Pick another simulator with `make run DEVICE="iPhone 17"`, or a specific phone w
 
 ## Notes
 
-- **Don't edit `VeyaWell.xcodeproj`.** It's regenerated on every build. Add files under `client/Sources/VeyaWell/` and change settings in `client/project.yml`.
+- **Don't edit `VeyaHealth.xcodeproj`.** It's regenerated on every build. Add files under `client/Sources/VeyaHealth/` and change settings in `client/project.yml`.
+- **Names.** People see "Veya Health"; the project, targets and scheme are VeyaHealth, the bundle ID is `in.veyastudio.veyahealth` and lowercase names (database, images) are `veyahealth`.
 - **Design rules.** Text uses the `Typography` tokens app-wide, and illustrations are Lottie files shown with `LottieArt("Name")`. See [`DESIGN.md`](DESIGN.md).
 - **Hot reload.** Views use Inject (`@ObserveInjection` + `.enableInjection()`). With InjectionIII running, saves swap in without a relaunch.
 - **Signing on a phone.** Team `NQ55M2U74M`, automatic. Xcode needs an Apple ID on that team (Xcode › Settings › Accounts), or pass an App Store Connect key: `make phone ASC_KEY_ID=… ASC_ISSUER=…`.
 - **Simulator window.** Xcode 27 has no Simulator.app; `make boot` opens DeviceHub instead.
 - **A phone reaches the backend** at the Mac's LAN address, which `make phone` passes in for you.
+- **Reading the app's logs.** The app logs to Apple's unified log (`App/Log.swift`) under the subsystem `in.veyastudio.veyahealth`, in the categories `sync`, `auth`, `push`, `network` and `app`. Network lines read like `GET /v1/documents/:id → 200 in 84 ms, request <id>`; the same request id is on the server's log line and in Sentry. On a phone: Console.app → the iPhone → filter `subsystem:in.veyastudio.veyahealth`. Simulator: `xcrun simctl spawn booted log stream --level debug --predicate 'subsystem == "in.veyastudio.veyahealth"'`. Logs never carry health data, names, emails or tokens.
+- **Care+ safety phrases.** `shared/care-safety.json` is the list of phrases Care+ must screen as a crisis. Both test suites read it (`server/tests/test_care.py`, where Docker mounts it at `/app/shared`, and `client/Tests/VeyaHealthTests/CareSafetyTests.swift`), so the rules in `server/app/services/care.py` and `client/Sources/VeyaHealth/Services/CareSafety.swift` can't drift. Add a phrase there first, then make both sides pass.
+- **Background refresh.** Background App Refresh (`in.veyastudio.veyahealth.reminders`) tops up medicine reminders and runs the checks every few hours; it doesn't run in the Simulator. Medicine reminders are time-sensitive: the App ID needs the Time Sensitive Notifications capability.
+- **Privacy cover.** `-previewPrivacyCover` (debug builds) shows the screen-recording cover at launch. If an old white launch image ever shows on a simulator, erase it or reinstall the app.
+- **App Store builds need the live server.** `make ipa` fails until `VEYAHEALTH_API_URL` under `configs › release` in `client/project.yml` is the live API's https address, so a build can never ship pointed at a laptop.
+- **Crash reports (Sentry).** Off until a DSN is set: create the `veyahealth-ios` project in the `veyastudios` org and put its DSN in `SENTRY_DSN` in `client/project.yml`. Debug and simulator builds stay off unless `SENTRY_DEBUG_ENABLED` is `YES`. Scrubbing is stricter than Veya Money's: no screen names, no message text, URLs reduced to the route with ids replaced, the user is the account id alone (`App/Diagnostics.swift`). Release builds upload their dSYMs when `SENTRY_AUTH_TOKEN` (or `~/.sentryclirc`) is set and `sentry-cli` is installed.
 
 ## Status
 
-VeyaWell is in active development. The app and backend are connected end to end and run against a seeded demo account. Still to come: real Sign in with Apple and Google sign-in, and reading Apple Health (sleep, steps and heart rate are sample numbers until then). The full list is in [`server/TODO.md`](server/TODO.md).
+Veya Health is in active development. The app and backend are connected end to end and run against a seeded demo account. Sign in with Apple and Google, push, account linking, Care+ on Anthropic's SDK with a daily cap, crash reports, metrics and dashboards are built. Still to come: hosting the backend (Railway), the Anthropic key, and reading Apple Health (sleep, steps and heart rate are sample numbers until then). The full list is in [`server/TODO.md`](server/TODO.md).

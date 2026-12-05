@@ -7,3 +7,6 @@
 *.pyc
 .git
 storage
+
+secrets/
+*.p8

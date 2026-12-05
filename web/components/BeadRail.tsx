@@ -29,7 +29,7 @@
  * one back, Home and End move them all. It is a role="slider".
  * Reduced motion: the keys move beads at once; dragging still works by hand.
  *
- * VeyaWell's version: the counted beads in My Health's purple (#A792EF); the number, posts and rod follow the text
+ * Veya Health's version: the counted beads in My Health's purple (#A792EF); the number, posts and rod follow the text
  * colour around it (currentColor), so it sits on the site's dark sections as well as its white ones, and the uncounted
  * beads take --bdr-off (white by default). The site's font. Motion and timing are the design's, untouched.
  */

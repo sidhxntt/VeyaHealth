@@ -204,5 +204,5 @@ for c in check: print(c)
 for x in usda:
     sv=[[s[0],s[1]] for s in x[11]]
     foods.append(dict(i='usda:%d'%x[0],n=x[1],s='usda',t=2,k=x[3],p=x[4],f=x[5],c=x[6],fi=x[7],su=x[8] or 0,na=x[9] or 0,sf=x[10] or 0,v=sv))
-json.dump({'version':1,'foods':foods},open(os.path.join(HERE,'..','..','Sources','VeyaWell','Resources','Foods.json'),'w'),separators=(',',':'))
+json.dump({'version':1,'foods':foods},open(os.path.join(HERE,'..','..','Sources','Veya Health','Resources','Foods.json'),'w'),separators=(',',':'))
 print(len(foods))

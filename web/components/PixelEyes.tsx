@@ -2,7 +2,7 @@
 // Construct Design · pixel-eyes, as the app has it (Design/PixelEyes.swift), for the web. Leave the physics.
 // https://www.tobiadonadon.com/projects/construct/design?block=pixel-eyes
 //
-// A field of 14 × 10 squares with a pair of eyes set in lit ones: VeyaWell's little face, beside the wordmark as
+// A field of 14 × 10 squares with a pair of eyes set in lit ones: Veya Health's little face, beside the wordmark as
 // on the splash. They blink (every 3.4 s) and wander (a step every 1.3 s). Press and hold and they become a level
 // meter, as if you were talking to it; let go and it squints for a moment (0.62 s, the squint sliding side to
 // side), then answers with small eyes and a mouth that moves (1.7 s). Each square switches by itself; a change of
@@ -305,7 +305,7 @@ export default function PixelEyes({ accent = "#A792EF", pace = 1, className }: P
       className={className}
       role="button"
       tabIndex={0}
-      aria-label="VeyaWell's face. Press and hold to talk to it."
+      aria-label="Veya Health's face. Press and hold to talk to it."
       style={{ display: "block", aspectRatio: `${COLS + 0.11 * (COLS - 1)} / ${ROWS + 0.11 * (ROWS - 1)}`, touchAction: "none", cursor: "pointer" }}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture?.(e.pointerId);

@@ -1,12 +1,12 @@
 "use client";
-// Construct Design · auge, made VeyaWell's landing page. Its motion is tuned by hand: leave the physics.
+// Construct Design · auge, made Veya Health's landing page. Its motion is tuned by hand: leave the physics.
 // https://www.tobiadonadon.com/projects/construct/design?block=auge
 //
-// VEYAWELL'S VERSION. The design's studio site, turned into the app's site, with the app's own splash as the hero:
+// VEYAHEALTH'S VERSION. The design's studio site, turned into the app's site, with the app's own splash as the hero:
 // the man in the amber visor (the splash's LookUpFigure and its depth map, the same pictures) stands in front of
 // Drift's night (the splash's moving landscape, components/DriftSky.tsx) instead of the design's grey ground. He
 // raises his head and the light comes up with him: the visor flares, a beam pours down and a warm dawn wash rises
-// over the night (the design's white ground), the name behind him (VEYAWELL in the app's purple) goes from ghost to
+// over the night (the design's white ground), the name behind him (VEYAHEALTH in the app's purple) goes from ghost to
 // solid. The hero's words are the splash's white. Every number on the page is true of the app; no ratings, logos
 // or testimonials. The sheet's sections are rewritten for the app and three are added (Inside, How it works,
 // Privacy, FAQ, and My Fitness: everything about food, training and weight, in one section); the accent is My Health's purple (#A792EF, deep #5E4BB0), the visor's amber kept for its ember
@@ -76,6 +76,10 @@
  *              100svh, no inner scroller, no tour)               false
  *   sound      a tick when you change the pills or the project  true
  *   onCta      called with "start" or "work"
+ *   store      the App Store link: the big download buttons are
+ *              real links to it (they work with JavaScript off)
+ *   qr         its QR code, shown by the last download button to
+ *              visitors on a computer
  *
  * In a box (the default) it fills its container's width, its height is
  * var(--design-h, 100svh), never under 640px, and it scrolls inside itself:
@@ -90,7 +94,7 @@
  * card the arrow keys change the words and the project.
  */
 
-import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as RKeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as RKeyboardEvent, type ReactNode } from "react";
 import DriftSky from "./DriftSky";
 import ClayWord from "./ClayWord";
 import PixelEyes from "./PixelEyes";
@@ -103,6 +107,7 @@ import CardArc from "./CardArc";
 import Tonic, { lobe, type Drawing, type TonicGround } from "./Tonic";
 import CardDeck, { type DeckItem } from "./CardDeck";
 import LayerStack, { type Layer } from "./LayerStack";
+import { useVisitor } from "./Visitor";
 
 type Work = { name: string; line: string; figure: string; note: string; tags: string[] };
 type Props = {
@@ -128,6 +133,8 @@ type Props = {
   flow?: boolean;
   sound?: boolean;
   onCta?: (which: "start" | "work") => void;
+  store?: string;
+  qr?: ReactNode;
 };
 
 const SLIDES = ["Every metric, read together.", "One report on all of you.", "Care+ says what to do."];
@@ -162,19 +169,19 @@ const WORDS: [string, string, string][] = [
 const WORKS: Work[] = [
   { name: "Your Health Profile", line: "Labs, sleep, medicines, steps, heart and symptoms, analysed together into one report: what’s connected, what’s changed and what matters most.", figure: "1", note: "report across every metric you have", tags: ["Cross-metric", "Score", "History"] },
   { name: "Care+", line: "Ask about any part of your report. Care+ answers from your own records and ends with what to do: a habit to change, a test to repeat, a question for your doctor.", figure: "24/7", note: "answers from your own records", tags: ["Ask", "Explain", "Next step"] },
-  { name: "Lab reports", line: "Scan a report and VeyaWell reads every value, flags what’s out of range and adds it to your Health Profile.", figure: "10", note: "pages a scan: paper, photos or PDFs", tags: ["Scan", "Read", "Connect"] },
+  { name: "Lab reports", line: "Scan a report and Veya Health reads every value, flags what’s out of range and adds it to your Health Profile.", figure: "10", note: "pages a scan: paper, photos or PDFs", tags: ["Scan", "Read", "Connect"] },
   { name: "Set up", line: "Eight answers over five short screens, so your ranges, your report and Care+ fit you from day one.", figure: "1 min", note: "to set up, about", tags: ["Onboarding", "Goals", "Care+"] },
 ];
 
-/* every kind of data VeyaWell reads, each with the app's own art for it, and how it comes in */
+/* every kind of data Veya Health reads, each with the app's own art for it, and how it comes in */
 const SOURCES: { title: string; line: string; via: string; art: string }[] = [
   { title: "Lab reports", line: "Paper, photos or PDFs, up to ten pages. Every value read and checked against your ranges.", via: "Scan", art: "/art/labs.webp" },
   { title: "Prescriptions", line: "Snap a prescription and the medicines and doses on it come in with it.", via: "Scan", art: "/art/prescriptions.webp" },
   { title: "Medicines", line: "Every dose you take or skip, straight from your reminders.", via: "Log", art: "/art/medicine.json" },
-  { title: "Vitals", line: "Heart rate and resting heart rate, and the readings you add yourself.", via: "Apple Health · Log", art: "/art/vitals.json" },
-  { title: "Sleep", line: "How long and how steady, every night.", via: "Apple Health", art: "/art/sleep.webp" },
+  { title: "Vitals", line: "Resting heart rate from your watch, and the blood pressure you log. More vitals coming soon.", via: "Apple Health · Log", art: "/art/vitals.json" },
+  { title: "Sleep", line: "How long you slept, every night.", via: "Apple Health", art: "/art/sleep.webp" },
   { title: "Symptoms", line: "Notes in your own words: what, when and how bad.", via: "Log", art: "/art/symptoms.webp" },
-  { title: "Apple Health", line: "Connect once and your sleep, steps and heart keep coming in by themselves.", via: "Connect", art: "/art/apple-health.json" },
+  { title: "Apple Health", line: "Connect once and your sleep, steps and resting heart rate come in by themselves, and food and weigh-ins go both ways.", via: "Connect", art: "/art/apple-health.json" },
 ];
 
 /* How it works as Construct's layer stack: the three steps are its plates, top first, each with a line and one true
@@ -196,7 +203,7 @@ const MORE: { title: string; text: string; line: string; tint: [string, string];
   { title: "Medicines\nReminder\nLogging", text: "Reminders on time, and every dose taken or skipped in a tap.", line: "Next: 9:00 pm", tint: ["#c18d61", "#d6ae8a"], art: "/art/health/AreaMedicationTiming.json" },
   { title: "Personal\nChallenges", text: "Quit smoking, cut alcohol, a digital detox or your own. One streak at a time, with rewards.", line: "Quit smoking · day 12", tint: ["#ef8ab8", "#f6b6d3"], art: "/art/health/QuitSmoking.json" },
   { title: "Personal\nGoals and\nChecks", text: "Goals for sleep, energy, resting heart rate, labs and more, with the checks that go with them.", line: "3 set · 2 areas", tint: ["#f1a25f", "#f7c08d"], art: "/art/health/AreaSleep.json" },
-  { title: "Daily\nMetrics", text: "Sleep, steps, heart and vitals from Apple Health, told as a short story each morning.", line: "7,412 steps today", tint: ["#367bc6", "#6fa8e0"], art: "/art/health/AreaRestingHeart.json" },
+  { title: "Daily\nMetrics", text: "Sleep, steps and resting heart rate from Apple Health, told as a short story each morning.", line: "7,412 steps today", tint: ["#367bc6", "#6fa8e0"], art: "/art/health/AreaRestingHeart.json" },
   { title: "Symptom\nNotes", text: "Write it down the way you’d tell a doctor, on a note of your own.", line: "8 notes this month", tint: ["#d9a441", "#f0cf7f"], art: "/art/health/AreaSymptoms.json" },
   { title: "Today at\na Glance", text: "Doses, workouts, check-ins and what’s left, on one screen.", line: "4 left today", tint: ["#a792ef", "#c4b6f6"] },
   { title: "History\nand Reports", text: "Your score week by week and month by month, and a PDF for your doctor.", line: "Report ready", tint: ["#6d55c9", "#b3a2f2"] },
@@ -240,13 +247,13 @@ const FOOD: [string, string][] = [
   ["8,493 foods", "Indian dishes included."],
   ["Barcode or photo", "Scan a packet or snap your plate."],
   ["Your recipes", "Log a bowl of what you cook."],
-  ["Your target", "Follows what your watch says you burn."],
+  ["Your target", "Set from your body and how active you are. From your watch: coming soon."],
 ];
 const FIT: { title: string; text: string; tint: [string, string] }[] = [
   { title: "Personal Workout Plans", text: "A plan built from your answers, a week at a time.", tint: ["#6FA83A", "#A9D27A"] },
   { title: "Weight and Body", text: "Weigh-ins and a trend line on the way to your goal.", tint: ["#5A57D1", "#9896EE"] },
   { title: "Fitness Goals and Checks", text: "Fat loss, muscle, endurance or cardio. Care+ can suggest them.", tint: ["#D9961C", "#F1C463"] },
-  { title: "Activity", text: "Steps, active calories and workouts from your watch.", tint: ["#1E9AB5", "#6FCBE0"] },
+  { title: "Activity", text: "Steps from your watch. Active calories and workouts: coming soon.", tint: ["#1E9AB5", "#6FCBE0"] },
 ];
 
 /* what Care+ does, beside the talk box */
@@ -299,27 +306,27 @@ const PROFILE_DECK: DeckItem[] = PROFILE.map(([h, l], i) => {
   };
 });
 
-/* watches and rings: anything that writes to Apple Health, which is what VeyaWell reads */
+/* watches and rings: anything that writes to Apple Health, which is what Veya Health reads */
 const WEARABLES = ["Apple Watch", "Fitbit", "Pixel Watch", "Garmin", "Oura", "Whoop", "Withings", "Polar", "Suunto", "Coros", "Amazfit", "Ultrahuman"];
 
 /* the three privacy points on the page (the rest is on /privacy): title, line, which drawn icon */
 const PRIVACY: [string, string, number][] = [
   ["On your iPhone first", "Everything you add is kept on your phone and worked on there. The backup that syncs it is encrypted and belongs to your account alone.", 0],
-  ["You choose what Apple Health shares", "VeyaWell reads sleep, steps and heart only with your permission, and only what you allow.", 5],
+  ["You choose what Apple Health shares", "Veya Health reads sleep, steps, resting heart rate, food and weight only with your permission, and only what you allow.", 5],
   ["A crisis goes to people, not AI", "If a message sounds like a crisis, it’s answered with local help lines and never sent to the AI model.", 7],
 ];
 
 /* only what people really ask before downloading, answered from what the app does (and the app's own policy) */
 const FAQ: [string, string][] = [
-  ["Which watches and rings does it work with?", "Any that sync to Apple Health. That covers Apple Watch, Fitbit and Pixel Watch (through the Google Health app), Garmin, Oura, Whoop, Withings, Polar, Suunto, Coros, Amazfit and Ultrahuman. Turn on Apple Health syncing in your watch’s app, then connect Apple Health in VeyaWell."],
+  ["Which watches and rings does it work with?", "Any that sync to Apple Health. That covers Apple Watch, Fitbit and Pixel Watch (through the Google Health app), Garmin, Oura, Whoop, Withings, Polar, Suunto, Coros, Amazfit and Ultrahuman. Turn on Apple Health syncing in your watch’s app, then connect Apple Health in Veya Health."],
   ["Which iPhones does it run on?", "Any iPhone on iOS 18 or later."],
-  ["Can I add reports from any lab?", "Yes. Scan the paper, take a photo or add a PDF, up to ten pages at a time. VeyaWell reads each value, flags what’s out of range, adds it to your Health Profile and keeps the original pages."],
+  ["Can I add reports from any lab?", "Yes. Scan the paper, take a photo or add a PDF, up to ten pages at a time. Veya Health reads each value, flags what’s out of range, adds it to your Health Profile and keeps the original pages."],
   ["Does it work offline?", "Mostly. Your score, connections, reminders and the Mind tools all work without a connection. Reading a new scan and Care+ need one, unless your iPhone does them itself with Apple Intelligence."],
-  ["Do I need Apple Intelligence?", "No. With it, Care+ answers and reads scans on your iPhone. Without it, they’re done on VeyaWell’s servers, and everything else works the same."],
+  ["Do I need Apple Intelligence?", "No. With it, Care+ answers and reads scans on your iPhone. Without it, they’re done on Veya Health’s servers, and everything else works the same."],
   ["Is it for women’s and men’s health too?", "Both: cycle, pregnancy, after birth and menopause, or heart, prostate and the screening checks for your age. Turn on what fits you."],
   ["Does it count calories and workouts?", "Yes, with My Fitness on. Log food from 8,493 foods, a barcode or a photo of your plate, follow a diet plan made for your goal, and keep your workout plan, weigh-ins, steps and fitness challenges on a board of their own. Turn it on or off any time in Profile."],
   ["Who can see my data?", "Your records belong to your account. They’re encrypted on our servers, which read them only to read your scans and answer Care+, nothing about your health is logged, and they aren’t used to train AI models. Lock the app with Face ID, and delete everything from Profile any time."],
-  ["Is VeyaWell a doctor?", "No. It helps you understand your records and know what to ask your doctor. It doesn’t diagnose or change your medicines. If something feels urgent, call your local emergency number."],
+  ["Is Veya Health a doctor?", "No. It helps you understand your records and know what to ask your doctor. It doesn’t diagnose or change your medicines. If something feels urgent, call your local emergency number."],
 ];
 
 /* the picture's own geometry, as fractions of figure.webp (1536 × 1024) */
@@ -468,7 +475,7 @@ function Stack({ items, at, className }: { items: string[]; at: number; classNam
 }
 
 export default function Auge({
-  brand = "VeyaWell",
+  brand = "Veya Health",
   kicker = "Not just insights. Next steps.",
   headline = ["Know what", "your body", "needs next."],
   proof = "",
@@ -477,7 +484,7 @@ export default function Auge({
   slides = SLIDES,
   partners = PARTNERS,
   facts = ["A cross-metric report", "Care+ says what to do", "Works with Apple Health"],
-  statement = ["Other health apps stop at insights: a chart, a trend, one number at a time. VeyaWell reads your labs, prescriptions, medicines, vitals, sleep, steps and symptoms together,", "and Care+ tells you exactly what to do next."],
+  statement = ["Other health apps stop at insights: a chart, a trend, one number at a time. Veya Health reads your labs, prescriptions, medicines, sleep, steps, heart rate and symptoms together,", "and Care+ tells you exactly what to do next."],
   words = WORDS,
   works = WORKS,
   closing = ["Stop guessing.", "Know what your body needs next."],
@@ -490,7 +497,20 @@ export default function Auge({
   flow = false,
   sound = true,
   onCta,
+  store,
+  qr,
 }: Props) {
+  /* what they're on and where (after load): Android hears the app is iPhone only, a computer gets the QR code, and
+     the help line on Mind is India's in India and the world's list elsewhere */
+  const visitor = useVisitor();
+  const android = visitor?.device === "android";
+  const computer = visitor?.device === "computer";
+  const india = visitor?.india ?? true;
+  /* the big download buttons: a link when there's a store link, else a button that calls onCta (a function, not a
+     component, so the page's frequent redraws keep the same element and its focus) */
+  const get = (className: string, children: ReactNode) =>
+    store ? <a className={className} href={store}>{children}</a>
+      : <button type="button" className={className} onClick={() => onCta?.("start")}>{children}</button>;
   /* the phone menu, and the Inside gallery's place */
   const [menu, setMenu] = useState(false);
   /* which questions are open (any number at once) */
@@ -967,11 +987,10 @@ export default function Auge({
               </p>
             )}
             <div className="aug-cta">
-              <button type="button" className="aug-btn aug-btn-a" onClick={() => onCta?.("start")}>
-                {cta}<i><Arrow /></i>
-              </button>
+              {get("aug-btn aug-btn-a", <>{cta}<i><Arrow /></i></>)}
               <button type="button" className="aug-btn aug-btn-b" onClick={() => onCta?.("work")}>{second}</button>
             </div>
+            {android && <p className="aug-only">Veya Health is for iPhone only. There&rsquo;s no Android version yet.</p>}
           </div>
 
           <div className="aug-fig" aria-hidden="true">
@@ -1043,7 +1062,7 @@ export default function Auge({
                 <button type="button" aria-label="Next sources" onClick={() => slideShelf(1)}><Arrow /></button>
               </div>
             </div>
-            <div ref={shelf} className="aug-shelf aug-rv" role="list" aria-label="Every source VeyaWell reads">
+            <div ref={shelf} className="aug-shelf aug-rv" role="list" aria-label="Every source Veya Health reads">
               {SOURCES.map((x) => (
                 <figure key={x.title} className="aug-src" role="listitem">
                   <span className="aug-src-tile">
@@ -1137,8 +1156,16 @@ export default function Auge({
                 <h2 id="aug-mind-h" className="aug-mind-h aug-rv aug-m-words"><Rise text="Your mind deserves a check-in too." /></h2>
                 <p className="aug-mind-p aug-rv aug-m-up" style={{ "--md": "300ms" } as CSSProperties}>A mood log in one tap, seven calm tools and Panic SOS for right now, and the PHQ-9 and GAD-7 checks doctors use. Private, and encrypted.</p>
                 <div className="aug-mind-btns aug-rv aug-m-up" style={{ "--md": "420ms" } as CSSProperties}>
-                  <button type="button" className="aug-mind-btn aug-mind-cream" onClick={() => onCta?.("start")}>{cta}</button>
-                  <a className="aug-mind-btn aug-mind-ghost" href="tel:14416" aria-label="Call Tele-MANAS, India’s free 24/7 mental health line, on 14416"><MindIcon i={4} />Talk to someone · 14416</a>
+                  {get("aug-mind-btn aug-mind-cream", cta)}
+                  {/* India's Tele-MANAS, dialled from a phone (a computer can't call it, so there it's the number to
+                      write down); outside India, the world's list of free lines */}
+                  {!india ? (
+                    <a className="aug-mind-btn aug-mind-ghost" href="https://findahelpline.com" rel="noopener"><MindIcon i={4} />Find a helpline near you</a>
+                  ) : visitor && !visitor.canCall ? (
+                    <span className="aug-mind-btn aug-mind-ghost aug-mind-num" aria-label="Tele-MANAS, India’s free 24/7 mental health line: 14416"><MindIcon i={4} />Talk to someone · 14416</span>
+                  ) : (
+                    <a className="aug-mind-btn aug-mind-ghost" href="tel:14416" aria-label="Call Tele-MANAS, India’s free 24/7 mental health line, on 14416"><MindIcon i={4} />Talk to someone · 14416</a>
+                  )}
                 </div>
               </div>
               <div ref={feelCard} className="aug-mind-feel aug-rv aug-m-blur" style={{ "--md": "350ms" } as CSSProperties}>
@@ -1149,7 +1176,11 @@ export default function Auge({
                   ))}
                 </div>
                 <p key={feel ?? -1} className={`aug-mind-a${feel !== null ? " aug-mind-new" : ""}`} aria-live="polite">{feel === null ? "“Every feeling is valid. Your log starts wherever you are.”" : FEELINGS[feel][1]}</p>
-                <p className="aug-mind-note">Tele-MANAS: free, 24/7, in 20 languages. In danger right now, call 112.</p>
+                {india ? (
+                  <p className="aug-mind-note">Tele-MANAS: free, 24/7, in 20 languages. In danger right now, call 112. Outside India, <a href="https://findahelpline.com" rel="noopener">findahelpline.com</a> lists free lines near you.</p>
+                ) : (
+                  <p className="aug-mind-note"><a href="https://findahelpline.com" rel="noopener">findahelpline.com</a> lists free, confidential lines in your country. In danger right now, call your local emergency number.</p>
+                )}
               </div>
             </div>
           </section>
@@ -1275,14 +1306,19 @@ export default function Auge({
             </div>
           </section>
 
-          <section className="aug-end" id="download" data-stop="0" aria-label="Download VeyaWell">
+          <section className={`aug-end${computer && qr ? " aug-end-qr" : ""}`} id="download" data-stop="0" aria-label="Download Veya Health">
             <DriftSky className="aug-end-sky" start={300} />
             <h2 className="aug-end-h aug-rv"><span>{closing[0]}</span> <b>{closing[1]}</b></h2>
             <div className="aug-end-c aug-rv">
-              <button type="button" className="aug-btn aug-btn-a" onClick={() => onCta?.("start")}>
-                {cta}<i><Arrow /></i>
-              </button>
-              <span>For iPhone · iOS 18 or later</span>
+              {get("aug-btn aug-btn-a", <>{cta}<i><Arrow /></i></>)}
+              {computer && qr ? (
+                <span className="aug-qr">
+                  <span className="aug-qr-tile">{qr}</span>
+                  <span>Scan with your iPhone&rsquo;s camera<small>For iPhone · iOS 18 or later</small></span>
+                </span>
+              ) : (
+                <span>{android ? "For iPhone only, not on Android yet" : "For iPhone · iOS 18 or later"}</span>
+              )}
             </div>
             <footer className="aug-footer aug-rv">
               <span>© 2026 {brand}</span>
@@ -1357,6 +1393,10 @@ const css = `
 .aug-hero .aug-btn-a{background:var(--white) !important;color:var(--ink) !important}
 .aug-hero .aug-btn-a i{background:var(--ink);color:#fff}
 .aug-btn-b{padding:0 1.5cqi !important;color:#fff !important;background:rgba(255,255,255,.12) !important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.22),inset 0 1px 0 rgba(255,255,255,.3)}
+.aug-root a.aug-btn{text-decoration:none}
+.aug-btn:focus-visible{outline:2px solid var(--white);outline-offset:3px}
+/* on Android: the app is for iPhone only */
+.aug-only{margin-top:1.2cqi;font-size:.92cqi;font-weight:500;letter-spacing:-.01em;color:rgba(243,247,248,.78)}
 
 /* the man */
 .aug-fig{position:absolute;left:50%;bottom:0;height:84%;aspect-ratio:3/2;translate:-50% 0;z-index:2;pointer-events:none;
@@ -1375,7 +1415,7 @@ const css = `
 
 /* nav */
 .aug-nav{position:absolute;left:0;right:0;top:0;z-index:6;display:flex;align-items:center;justify-content:space-between;padding:1.9cqi 2.5cqi 0;color:var(--white)}
-/* the splash's lockup: VEYAWELL in clay, and the pixel eyes beside it, both in My Health's purple */
+/* the splash's lockup: VEYAHEALTH in clay, and the pixel eyes beside it, both in My Health's purple */
 .aug-brand{display:flex;align-items:center;gap:.9cqi}
 .aug-clay{font-size:3.1cqi}
 .aug-eyes{width:3.3cqi;margin-top:-.2cqi}
@@ -1654,6 +1694,10 @@ const css = `
 .aug-mind-new{animation:aug-mind-in .6s cubic-bezier(.16,1,.3,1) both}
 @keyframes aug-mind-in{from{opacity:0;transform:translateY(14px)}}
 .aug-mind-note{margin-top:12px !important;font-size:13px;line-height:1.45;color:rgba(255,244,232,.66)}
+.aug-mind-note a{color:#fff4e8;text-decoration:underline;text-underline-offset:2px}
+/* on a computer the number is to write down, not to tap */
+.aug-mind-num{cursor:text;user-select:text}
+.aug-mind-num:hover{transform:none;background:none}
 /* its reveals, on Calder's curves: words rise from masks (quint, 1 s, 60 ms apart), the rest rises 42 px (expo,
    1.1 s), the card comes out of a soft scale (blur); each keeps its own delay (--md) */
 .aug-mind .aug-rv{transition:opacity .7s ease var(--md,0ms),transform 1.1s cubic-bezier(.16,1,.3,1) var(--md,0ms)}
@@ -1776,6 +1820,14 @@ const css = `
 .aug-end-h span{display:block;color:#8fa4aa}
 .aug-end-h b{font-weight:500;display:block}
 .aug-end-c{margin-top:2.6cqi;display:inline-flex;align-items:center;gap:1.6cqi;font-size:1.02cqi;font-weight:500;letter-spacing:-.01em}
+/* on a computer: the App Store link as a QR code beside the button, never under 96 px so a phone can read it; the
+   section grows by the tile's height and the footer moves down with it */
+.aug-qr{display:inline-flex;align-items:center;gap:1.1cqi;text-align:left;line-height:1.3}
+.aug-qr small{display:block;margin-top:.25cqi;font-size:.82cqi;opacity:.62}
+.aug-qr-tile{flex:none;width:max(6.4cqi,96px);height:max(6.4cqi,96px);border-radius:max(.7cqi,10px);overflow:hidden;background:#fff;box-shadow:0 .4cqi 1.4cqi rgba(0,0,0,.28)}
+.aug-qr-code{display:block;width:100%;height:100%}
+.aug-end-qr{height:calc(42.5cqi + max(6.4cqi,96px))}
+.aug-end-qr .aug-footer{top:calc(20.1cqi + max(6.4cqi,96px))}
 .aug-footer{position:absolute;left:5.8cqi;right:5.8cqi;top:23.6cqi;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding-top:1.3cqi;border-top:1px solid rgba(243,247,248,.18);font-size:.86cqi;font-weight:500;color:rgba(243,247,248,.62);text-align:left;z-index:1}
 .aug-footer-l{justify-self:end;display:flex;gap:1.8cqi;color:var(--white)}
 .aug-footer-l a{color:inherit;text-decoration:none}
@@ -1864,6 +1916,9 @@ const css = `
   .aug-end{padding:20cqi 6cqi 0;height:150cqi;text-align:left;border-radius:8cqi 8cqi 0 0;margin-top:10cqi}
   .aug-end-h{font-size:12.4cqi}
   .aug-end-c{margin-top:9cqi;flex-direction:column;align-items:flex-start;gap:5cqi;font-size:3.6cqi}
+  .aug-end-qr .aug-footer{top:98cqi}
+  .aug-qr{display:none}
+  .aug-only{margin-top:4cqi;font-size:3.4cqi}
   .aug-footer{left:6cqi;right:6cqi;top:98cqi;grid-template-columns:1fr;gap:2cqi;padding-top:4cqi;font-size:3.2cqi}
   .aug-footer-l{justify-self:start;gap:5cqi;margin-top:1cqi}
   .aug-end-w{bottom:-3cqi}

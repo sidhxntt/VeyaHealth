@@ -1,13 +1,17 @@
-name: VeyaWell
+name: VeyaHealth
 options:
-  bundleIdPrefix: com.invytt
+  bundleIdPrefix: in.veyastudio
   deploymentTarget:
     iOS: "18.0"
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    # Same team as Invytt and Finance. Automatic signing lets `make phone`
-    # create the provisioning profile on first run.
+    # The version people see, and the build number of the last `make ipa` (it adds one each time, so TestFlight
+    # counts 1, 2, 3 within a version). A new MARKETING_VERSION starts the count again: set this back to "0".
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Veya Studio's Apple Developer team. Automatic signing lets `make phone`
+    # create the provisioning profiles on first run.
     DEVELOPMENT_TEAM: NQ55M2U74M
     CODE_SIGN_STYLE: Automatic
 packages:
@@ -17,51 +21,100 @@ packages:
   Lottie:
     url: https://github.com/airbnb/lottie-spm.git
     from: "4.5.0"
+  # Crash reports (off until SENTRY_DSN is set; see App/Diagnostics.swift).
+  Sentry:
+    url: https://github.com/getsentry/sentry-cocoa
+    from: "9.36.0"
 targets:
-  VeyaWell:
+  VeyaHealth:
     type: application
     platform: iOS
+    scheme:
+      testTargets: [VeyaHealthTests]
     sources:
-      - path: Sources/VeyaWell
+      - path: Sources/VeyaHealth
     dependencies:
       - package: Inject
       - package: Lottie
-    # HealthKit, for My Fitness's Apple Health switch (food and weight). Nothing is read or written until it's on.
+      - package: Sentry
+        product: Sentry
+    # Sign in with Apple, push, and HealthKit for My Fitness's Apple Health switch (food and weight; nothing is read or
+    # written until it's on). The App ID needs both capabilities (developer.apple.com, or automatic signing on `make phone`).
     entitlements:
-      path: Sources/VeyaWell/Resources/VeyaWell.entitlements
+      path: Sources/VeyaHealth/Resources/VeyaHealth.entitlements
       properties:
+        com.apple.developer.applesignin: [Default]
+        # Push from the server (PushNotifications). Export for the App Store switches it to production.
+        aps-environment: development
         com.apple.developer.healthkit: true
         com.apple.developer.healthkit.access: []
+        # Medicine reminders get through a Focus (MedicationReminders). The App ID needs the Time Sensitive
+        # Notifications capability too.
+        com.apple.developer.usernotifications.time-sensitive: true
     info:
-      path: Sources/VeyaWell/Resources/Info.plist
+      path: Sources/VeyaHealth/Resources/Info.plist
       properties:
-        CFBundleDisplayName: VeyaWell
-        UILaunchScreen: {}
-        NSCameraUsageDescription: VeyaWell uses the camera to scan your prescriptions and lab reports, and food barcodes and meals in My Fitness.
-        # My Fitness › Apple Health (off until turned on): food and weigh-ins, both ways.
-        NSHealthShareUsageDescription: VeyaWell reads food logged in other apps and weigh-ins from your scale, so My Fitness shows your whole day.
-        NSHealthUpdateUsageDescription: VeyaWell saves the food and weigh-ins you log in My Fitness to Apple Health.
-        NSFaceIDUsageDescription: VeyaWell uses Face ID to keep your health records private when you turn on the app lock.
+        CFBundleDisplayName: Veya Health
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Only standard HTTPS encryption: no export compliance questions on each upload.
+        ITSAppUsesNonExemptEncryption: false
+        # The launch screen: the splash's night sky (#04161D, Assets › LaunchGround), so the opening starts from
+        # the night, never a flash of white.
+        UILaunchScreen:
+          UIColorName: LaunchGround
+        # ProMotion: let animations run at 120 fps on iPhone (without this, apps are held to 60).
+        CADisableMinimumFrameDurationOnPhone: true
+        NSCameraUsageDescription: Veya Health uses the camera to scan your prescriptions and lab reports, and food barcodes and meals in My Fitness.
+        # Apple Health (off until turned on): Daily Metrics reads sleep, steps, heart rate and workouts; My Fitness
+        # reads and writes food and weigh-ins.
+        NSHealthShareUsageDescription: Veya Health reads your sleep, steps, heart rate and workouts for Daily Metrics, and food logged in other apps and weigh-ins from your scale for My Fitness.
+        NSHealthUpdateUsageDescription: Veya Health saves the food and weigh-ins you log in My Fitness to Apple Health.
+        NSFaceIDUsageDescription: Veya Health uses Face ID to keep your health records private when you turn on the app lock.
         # Care+ › Hold to speak: your question, heard and turned into text on your iPhone.
         NSMicrophoneUsageDescription: Care+ listens while you hold to speak, so you can ask your question out loud.
         NSSpeechRecognitionUsageDescription: Care+ turns what you say into text so it can answer your question.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        # Mind › Sleep sounds keeps the soft music playing with the app closed.
+        # Mind › Sleep sounds keeps the soft music playing with the app closed. Background fetch: iOS wakes the
+        # app every few hours to top up medicine reminders (MedicationReminders, the task id below).
         UIBackgroundModes:
           - audio
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - in.veyastudio.veyahealth.reminders
         # The backend (see server/README.md): localhost for the simulator; `make phone`
         # passes the Mac's address on the network. Empty means http://localhost:8000.
-        VeyaWellAPIURL: $(VEYAWELL_API_URL)
+        VeyaHealthAPIURL: $(VEYAHEALTH_API_URL)
+        # Sign in with Google: the iOS OAuth client id (see GOOGLE_CLIENT_ID below).
+        GoogleClientID: $(GOOGLE_CLIENT_ID)
+        # Crash reports: the Sentry DSN (empty: Sentry never starts) and whether it may run in a debug or
+        # simulator build (see SENTRY_DSN below).
+        SentryDSN: $(SENTRY_DSN)
+        SentryDebugEnabled: $(SENTRY_DEBUG_ENABLED)
         # The local backend is plain http: allow it on localhost and the LAN only.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        NSLocalNetworkUsageDescription: VeyaWell talks to your development server on this network.
+        NSLocalNetworkUsageDescription: Veya Health talks to your development server on this network.
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.invytt.veyawell
+        PRODUCT_BUNDLE_IDENTIFIER: in.veyastudio.veyahealth
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Google sign-in: the iOS OAuth client id from Google Cloud Console (1234-abc.apps.googleusercontent.com),
+        # also in the backend's GOOGLE_CLIENT_IDS. Empty, "Sign in with Google" says it isn't set up yet.
+        # Google Cloud project veyahealth-app (checklist.md › 3).
+        GOOGLE_CLIENT_ID: 462871911140-bgcjj5d79dv6no1igrh3fd1nli1fjhn9.apps.googleusercontent.com
+        # Crash reports with Sentry (App/Diagnostics.swift). Empty, Sentry never starts. It also stays off in
+        # debug and simulator builds unless SENTRY_DEBUG_ENABLED is YES. The DSN is not a secret.
+        # TODO(sentry): create the `veyahealth-ios` project in the `veyastudios` org and paste its DSN here
+        # (Settings › Projects › veyahealth-ios › Client Keys).
+        SENTRY_DSN: ""
+        SENTRY_DEBUG_ENABLED: NO
+        # Where Release builds upload their dSYMs (the script below). The token is a secret: never here, pass
+        # it in the environment (SENTRY_AUTH_TOKEN=… xcodebuild …) or in ~/.sentryclirc.
+        SENTRY_ORG: veyastudios
+        SENTRY_PROJECT: veyahealth-ios
         # xcodegen defaults to the legacy "iPhone Developer" identity, which does
         # not exist here. The mismatch makes xcodebuild skip signing the bundle on
         # incremental builds once a framework is embedded, and the simulator then
@@ -71,3 +124,70 @@ targets:
         # Lets InjectionIII swap method implementations at runtime. Debug only.
         debug:
           OTHER_LDFLAGS: -Xlinker -interposable
+        # dSYMs, so crash reports can be symbolicated.
+        release:
+          DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+          # TODO(live-api): TestFlight and App Store builds (and `make prod`) talk to the live backend once it's
+          # hosted (checklist.md › 6). Until then Release builds use http://localhost:8000 like Debug ones, and
+          # an archive (`make ipa`) stops with an error (the script below).
+          # VEYAHEALTH_API_URL: https://<live api>
+    # An archive (TestFlight, the App Store) must never ship talking to http://localhost or any plain-http
+    # address: it fails unless VEYAHEALTH_API_URL is the live API's https address. Simulator and debug builds
+    # (`make dev`, `make prod`, `make phone`) aren't archives and go on as before.
+    preBuildScripts:
+      - name: Check the API address for an archive
+        basedOnDependencyAnalysis: false
+        showEnvVars: false
+        script: |
+          [ "$ACTION" = "install" ] && [ "$CONFIGURATION" = "Release" ] || exit 0
+          case "$VEYAHEALTH_API_URL" in
+            https://localhost*|https://127.*|https://192.168.*|https://10.*)
+              echo "error: VEYAHEALTH_API_URL ($VEYAHEALTH_API_URL) is a local address. An archive needs the live API's https address." ;;
+            https://?*)
+              exit 0 ;;
+            *)
+              echo "error: VEYAHEALTH_API_URL is \"$VEYAHEALTH_API_URL\". An archive needs the live API's https address: set it under configs › release in client/project.yml, or run VEYAHEALTH_API_URL=https://… make ipa." ;;
+          esac
+          exit 1
+    # Release builds: send the dSYMs to Sentry when SENTRY_AUTH_TOKEN, SENTRY_ORG and SENTRY_PROJECT are set
+    # and sentry-cli is installed (brew install getsentry/tools/sentry-cli). Otherwise a note, and the build goes on.
+    postBuildScripts:
+      - name: Upload dSYMs to Sentry
+        basedOnDependencyAnalysis: false
+        # Never print the environment: it holds SENTRY_AUTH_TOKEN.
+        showEnvVars: false
+        inputFiles:
+          - ${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Resources/DWARF/${TARGET_NAME}
+        script: |
+          # Only builds for a real iPhone ship; simulator builds (make prod) have nothing worth uploading.
+          [ "$CONFIGURATION" = "Release" ] && [ "$PLATFORM_NAME" = "iphoneos" ] || exit 0
+          # No DSN yet: Sentry isn't set up for this app, so there's nowhere to send them.
+          [ -n "$SENTRY_DSN" ] || exit 0
+          # The token comes from SENTRY_AUTH_TOKEN or ~/.sentryclirc ([auth] token=…), never from the repo.
+          if { [ -z "$SENTRY_AUTH_TOKEN" ] && ! grep -qs '^token=' "$HOME/.sentryclirc"; } || [ -z "$SENTRY_ORG" ] || [ -z "$SENTRY_PROJECT" ]; then
+            echo "note: dSYMs not sent to Sentry: put a token in SENTRY_AUTH_TOKEN or ~/.sentryclirc, and set SENTRY_ORG and SENTRY_PROJECT."
+            exit 0
+          fi
+          export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+          if ! command -v sentry-cli >/dev/null 2>&1; then
+            echo "note: dSYMs not sent to Sentry: sentry-cli isn't installed (brew install getsentry/tools/sentry-cli)."
+            exit 0
+          fi
+          sentry-cli debug-files upload --include-sources "$DWARF_DSYM_FOLDER_PATH" \
+            || echo "warning: sentry-cli couldn't upload the dSYMs; crash reports from this build won't be symbolicated."
+
+  # Unit tests (`make test-app`). Hosted in the app, so they see its internals with @testable import.
+  VeyaHealthTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/VeyaHealthTests
+    dependencies:
+      - target: VeyaHealth
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: in.veyastudio.veyahealth.tests
+        GENERATE_INFOPLIST_FILE: true
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/VeyaHealth.app/VeyaHealth
+        BUNDLE_LOADER: $(TEST_HOST)
+        "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"

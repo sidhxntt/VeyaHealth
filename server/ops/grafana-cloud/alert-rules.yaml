@@ -1,0 +1,106 @@
+# The Veya Health alert rules in Prometheus format, for Grafana Cloud. The same rules as
+# ops/observability/grafana/provisioning/alerting/rules.yaml (local `make observe`): change both together.
+#
+# Import: Grafana Cloud › Alerting › Alert rules › More › Import to Grafana-managed rules, pick "YAML file",
+# this file and the Prometheus data source (grafanacloud-<stack>-prom). Or keep them in the hosted ruler:
+#   mimirtool rules load --address=<GRAFANA_CLOUD_PROMETHEUS_URL without /api/prom/push> \
+#     --id=<GRAFANA_CLOUD_PROMETHEUS_USER> --key=<token with rules:write> ops/grafana-cloud/alert-rules.yaml
+# Check: promtool check rules ops/grafana-cloud/alert-rules.yaml
+groups:
+  - name: Veya Health API
+    interval: 1m
+    rules:
+      - alert: VeyaHealthHttp5xxShare
+        expr: "(((sum(rate(veyahealth_http_requests_total{job=\"api\",status=~\"5..\"}[5m])) or vector(0)) / sum(rate(veyahealth_http_requests_total{job=\"api\"}[5m]))) and on() (sum(increase(veyahealth_http_requests_total{job=\"api\",status=~\"5..\"}[5m])) >= 3)) > 0.01"
+        for: 5m
+        labels:
+          severity: critical
+          rule_uid: vh-http-5xx-share
+        annotations:
+          title: "Server errors above 1%"
+          summary: "More than 1% of API requests are failing with a 5xx."
+          description: "Over 1% of requests (and at least 3) answered 5xx for 5 minutes. Look at the \"Server errors by route\" and \"Requests per second\" panels to see which route, then the \"Errors and warnings\" logs panel (each line carries a request_id, the same X-Request-Id the app got back) and Sentry for the stack. A Postgres or Redis outage shows up here first; check /health/ready."
+      - alert: VeyaHealthHttpP95Latency
+        expr: "(histogram_quantile(0.95, sum by (le) (rate(veyahealth_http_request_duration_seconds_bucket{job=\"api\",route!~\"/metrics|/v1/care/.*\"}[5m])))) > 1"
+        for: 10m
+        labels:
+          severity: warning
+          rule_uid: vh-http-p95-latency
+        annotations:
+          title: "Requests slow (p95 over 1 s)"
+          summary: "The slowest 5% of API requests take over a second."
+          description: "p95 latency has been above 1 s for 10 minutes (Care+'s routes are left out: they wait on Claude). The \"Slowest routes (95th percentile)\" panel shows which route. Then check the \"CPU\" and \"Memory\" panels, and the slow route's log lines (each carries `ms`). A slow Postgres or storage (S3) shows up on every route at once."
+      - alert: VeyaHealthCareErrors
+        expr: "(sum(increase(veyahealth_care_requests_total{result=\"error\"}[10m]))) > 3"
+        for: 5m
+        labels:
+          severity: warning
+          rule_uid: vh-care-errors
+        annotations:
+          title: "Care+ errors"
+          summary: "Care+ failed more than 3 times in 10 minutes."
+          description: "Calls to Anthropic are failing. See the \"Care+ answers\" panel and the API's error lines in the logs: the status says whether it is the key (401, ANTHROPIC_API_KEY), credit or rate limits (429), or an Anthropic outage (5xx, check status.anthropic.com). FEATURE_CARE=false switches Care+ off in the app (503) until it is fixed."
+      - alert: VeyaHealthApiDown
+        expr: "(min(up{job=\"api\"})) < 1 or absent(up{job=\"api\"})"
+        for: 2m
+        labels:
+          severity: critical
+          rule_uid: vh-api-down
+        annotations:
+          title: "API down"
+          summary: "Prometheus has not been able to scrape the API for 2 minutes."
+          description: "The API is down or unreachable. Check the process or container (it restarts if /health fails), its last log lines, and /health/ready (Postgres or Redis down makes it answer 503). No data at all means the scraper itself (Prometheus locally, Alloy live) has stopped."
+
+  - name: Veya Health worker
+    interval: 1m
+    rules:
+      - alert: VeyaHealthJobsFailing
+        expr: "(sum by (task) (increase(veyahealth_jobs_total{job=\"worker\",result=\"failed\"}[15m]))) > 0"
+        for: 1m
+        labels:
+          severity: warning
+          rule_uid: vh-jobs-failing
+        annotations:
+          title: "Background jobs failing"
+          summary: "{{ $labels.task }} failed in the last 15 minutes."
+          description: "A document reading, push or cleanup job threw (each try counts; ARQ tries each job twice, max_tries in app/worker.py). See the \"Jobs finished\" panel, the worker's error lines in the logs, and Sentry for the stack. A document whose job ran out of tries shows as failed in the app, and POST /v1/documents/{document_id}/retry reads it again once the cause is fixed. GET /admin/jobs lists the failed jobs and POST /admin/jobs/{id}/retry runs one again."
+      - alert: VeyaHealthQueueBackingUp
+        expr: "(max(veyahealth_queue_jobs{job=\"worker\"})) > 50"
+        for: 15m
+        labels:
+          severity: warning
+          rule_uid: vh-queue-backing-up
+        annotations:
+          title: "Queue backing up"
+          summary: "More than 50 jobs have been waiting in the queue for 15 minutes."
+          description: "The worker is not keeping up, or is stuck. See \"Queue length\" and \"Jobs finished\" (is it finishing any?), then the worker's logs and its \"CPU\" and \"Memory\". Document reading is the slow job (up to 180 s each, 4 at a time): a burst of uploads clears on its own, a line that never falls means the worker is stuck and wants a restart. Waiting jobs stay in Redis meanwhile."
+      - alert: VeyaHealthWorkerDown
+        expr: "(min(up{job=\"worker\"})) < 1 or absent(up{job=\"worker\"})"
+        for: 2m
+        labels:
+          severity: critical
+          rule_uid: vh-worker-down
+        annotations:
+          title: "Worker down"
+          summary: "Prometheus has not been able to scrape the worker for 2 minutes."
+          description: "The worker is down, so lab reports and prescriptions are not read, pushes are not sent and cleanup is not running; jobs pile up in Redis until it is back. Check the worker process and its last log lines (Redis unreachable stops it too). No data at all means the scraper itself has stopped."
+      - alert: VeyaHealthPushFailures
+        expr: "((sum by (environment) (increase(veyahealth_push_notifications_total{result=\"failed\"}[15m])) / sum by (environment) (increase(veyahealth_push_notifications_total[15m]))) and on(environment) (sum by (environment) (increase(veyahealth_push_notifications_total{result=\"failed\"}[15m])) >= 3)) > 0.1"
+        for: 5m
+        labels:
+          severity: warning
+          rule_uid: vh-push-failures
+        annotations:
+          title: "Push notifications failing"
+          summary: "More than 10% of {{ $labels.environment }} pushes failed in the last 15 minutes."
+          description: "APNs refused at least 3 notifications. See the \"Push notifications\" panel and the worker's send_push_job lines for APNs's reason: 403 is the APNs key or team id, BadDeviceToken a sandbox token sent to production (or the other way round), 410 a device that removed the app (a few of those are normal; their tokens are dropped). Check the APNs key and that the topic is in.veyastudio.veyahealth."
+      - alert: VeyaHealthDocumentFailures
+        expr: "((sum(increase(veyahealth_documents_total{result=\"failed\"}[1h])) / sum(increase(veyahealth_documents_total[1h]))) and on() (sum(increase(veyahealth_documents_total{result=\"failed\"}[1h])) >= 3)) > 0.25"
+        for: 5m
+        labels:
+          severity: warning
+          rule_uid: vh-document-failures
+        annotations:
+          title: "Document reading failing"
+          summary: "More than a quarter of the documents read in the last hour failed."
+          description: "At least 3 lab reports or prescriptions, and over 25% of them, could not be read in the last hour. A blurry photo now and then is expected; this many usually means Tesseract or the PDF reader is failing, or storage (S3) cannot be reached. See the \"Documents read\" panel by kind, the worker's process_document_job lines and Sentry. FEATURE_DOCUMENT_READING=false switches it off in the app while it is fixed."

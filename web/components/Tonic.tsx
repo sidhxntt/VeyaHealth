@@ -1,5 +1,5 @@
 "use client";
-// Construct Design · tonic's tiles, as the VeyaWell app draws them (Views/Mind/ToolTiles.swift: Mind's tools and the
+// Construct Design · tonic's tiles, as the Veya Health app draws them (Views/Mind/ToolTiles.swift: Mind's tools and the
 // Personal Challenges chooser). Its motion is tuned by hand: leave the physics.
 // https://www.tobiadonadon.com/projects/construct/design?block=tonic
 //

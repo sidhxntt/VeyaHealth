@@ -63,6 +63,8 @@ async def verify_apple(identity_token: str, raw_nonce: str | None = None) -> Ver
     return VerifiedIdentity("apple", claims["sub"], claims.get("email"), _truthy(claims.get("email_verified")))
 
 
-async def verify_google(id_token: str) -> VerifiedIdentity:
+async def verify_google(id_token: str, nonce: str | None = None) -> VerifiedIdentity:
     claims = await asyncio.to_thread(_decode, id_token, GOOGLE_KEYS, get_settings().google_client_ids, GOOGLE_ISSUERS)
+    if nonce is not None and claims.get("nonce") != nonce:
+        raise IdentityError("Nonce doesn't match")
     return VerifiedIdentity("google", claims["sub"], claims.get("email"), _truthy(claims.get("email_verified")))

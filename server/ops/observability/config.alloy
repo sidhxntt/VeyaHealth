@@ -1,0 +1,43 @@
+// Local log shipping (`make observe`): the API's and the worker's container output, one JSON object per line
+// (LOG_JSON=true), into Loki. `service` is the compose service, `level` the line's level (info, warning,
+// error, critical).
+
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "veyahealth" {
+  targets = discovery.docker.containers.targets
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
+loki.source.docker "veyahealth" {
+  host          = "unix:///var/run/docker.sock"
+  // The relabelled targets, so each container's compose service name arrives as the `service` label.
+  targets       = discovery.relabel.veyahealth.output
+  forward_to    = [loki.process.json_lines.receiver]
+}
+
+loki.process "json_lines" {
+  // Only the API and the worker (not Postgres, Redis, storage or these tools).
+  stage.match {
+    selector = "{service!~\"api|worker\"}"
+    action   = "drop"
+  }
+  stage.json {
+    expressions = { level = "level" }
+  }
+  stage.labels {
+    values = { level = "" }
+  }
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

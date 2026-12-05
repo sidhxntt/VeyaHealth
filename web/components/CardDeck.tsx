@@ -1,5 +1,5 @@
 "use client";
-// Construct Design · torus (the aura deck), as the VeyaWell app's CardDeck (Views/SymptomRegistry/NoteDeckView.swift),
+// Construct Design · torus (the aura deck), as the Veya Health app's CardDeck (Views/SymptomRegistry/NoteDeckView.swift),
 // the deck of Mind's tools, the symptom notes and Choose Your Challenge. Its motion is tuned by hand: leave the
 // springs and the poses.
 //
@@ -10,7 +10,7 @@
 // Reduced motion: the cards change places without the springs. Sound: tiny synthesized ticks, silent until the
 // visitor has touched the page, and when <html data-cd-mute="1">.
 //
-// VeyaWell's web version: on the site's dark ground, so the ticks, icons and glass are light; the card's shadow is a
+// Veya Health's web version: on the site's dark ground, so the ticks, icons and glass are light; the card's shadow is a
 // soft dark ellipse; everything else is the app's numbers.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";

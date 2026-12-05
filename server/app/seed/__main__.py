@@ -5,7 +5,7 @@ import json
 import re
 import sys
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +17,7 @@ from app.config import get_settings
 from app.db import SessionLocal, engine
 from app.models import Document, DocumentStatus, Identity, Record, User
 from app.models.record import record_seq
+from app.seed import days as day_keys
 from app.seed import fitness, metrics, pages
 from app.services import storage
 
@@ -28,26 +29,14 @@ ISO = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
 GENERATED = {"metric_day", "metrics"}
 
 
-def _format(moment: datetime) -> str:
-    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
-
-
 def _parse(text: str) -> datetime:
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
 def shift(value: Any, days: int) -> Any:
-    """Every date in a payload, `days` later.
-
-    TODO(seed-dst): whole days in UTC. Right for India; around a daylight-saving
-    change elsewhere, times land an hour off."""
-    if isinstance(value, str) and ISO.match(value):
-        return _format(_parse(value) + timedelta(days=days))
-    if isinstance(value, dict):
-        return {key: shift(inner, days) for key, inner in value.items()}
-    if isinstance(value, list):
-        return [shift(inner, days) for inner in value]
-    return value
+    """Every date in a payload, `days` later: day keys by whole UTC days, moments by whole days on the person's
+    clock, so a time stays the same time across a daylight-saving change (see days.py)."""
+    return day_keys.shift(value, days, ISO)
 
 
 async def _account(session: AsyncSession, email: str, name: str | None) -> User:
@@ -84,6 +73,8 @@ async def _upsert(session: AsyncSession, user_id: uuid.UUID, kind: str, client_i
                 "client_updated_at": now,
                 "deleted": payload is None,
                 "payload": statement.excluded.payload,
+                # The seed's values are the newest: per-key times from earlier pushes would outrank them.
+                "key_times": None,
                 "seq": record_seq.next_value(),
                 "updated_at": now,
             },
@@ -92,6 +83,19 @@ async def _upsert(session: AsyncSession, user_id: uuid.UUID, kind: str, client_i
         statement = statement.on_conflict_do_nothing(index_elements=[table.c.user_id, table.c.kind, table.c.client_id])
     result = await session.execute(statement.returning(table.c.id))
     return result.scalar_one_or_none() is not None
+
+
+async def _fill_in(session: AsyncSession, user_id: uuid.UUID, kind: str, client_id: str, payload: dict) -> int:
+    """Keys of `payload` the stored record lacks, or holds blank, are added; what's there stays. A tombstone counts as
+    missing."""
+    current = await session.scalar(
+        select(Record).where(Record.user_id == user_id, Record.kind == kind, Record.client_id == client_id, Record.deleted.is_(False))
+    )
+    before = (current.payload or {}) if current is not None else {}
+    after = {**payload, **{key: value for key, value in before.items() if value not in ("", None)}}
+    if current is not None and after == before:
+        return 0
+    return int(await _upsert(session, user_id, kind, client_id, after, replace=True))
 
 
 async def _page(session: AsyncSession, user_id: uuid.UUID, record: dict, patient: str) -> None:
@@ -142,10 +146,17 @@ async def seed(reset: bool) -> None:
         if reset:
             await _clear(session, user.id)
 
-        records = [{**record, "payload": shift(record["payload"], days)} for record in data["records"]]
+        # Day stamps as day keys (an older export holds local midnights), then moved to today.
+        records = [{**record, "payload": shift(day_keys.normalize(record["kind"], record["payload"]), days)} for record in data["records"]]
         added = 0
         for record in records:
             added += await _upsert(session, user.id, record["kind"], record["id"], record["payload"], replace=reset)
+        if not reset:
+            # The profile and settings keys the account is missing (or has blank) are filled in from the file, so an
+            # account that signed in and skipped through onboarding before it was seeded still opens as the demo.
+            for record in records:
+                if record["kind"] in ("profile", "setting"):
+                    added += await _fill_in(session, user.id, record["kind"], record["id"], record["payload"])
 
         patient = next((r["payload"].get("profile.name") for r in records if r["kind"] == "profile"), None) or account.get("name") or ""
         for record in records:
@@ -208,7 +219,7 @@ async def wipe() -> None:
 
 async def export() -> None:
     """The demo account's records as they are now, dated from today. Watch numbers are left out (the seed makes them)."""
-    data = json.loads(DATA.read_text()) if DATA.exists() else {"account": {"email": "demo@veyawell.app", "name": "Sid"}}
+    data = json.loads(DATA.read_text()) if DATA.exists() else {"account": {"email": "demo@veyahealth.app", "name": "Sid"}}
     email = data["account"]["email"]
     async with SessionLocal() as session:
         identity = await session.scalar(select(Identity).where(Identity.provider == "dev", Identity.subject == email))

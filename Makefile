@@ -1,6 +1,6 @@
 # Every command runs from here. The app's targets live in client/Makefile, the backend's
 # in server/Makefile; each name is sent to whichever file has it. `make help` lists them all.
-.DEFAULT_GOAL := run
+.DEFAULT_GOAL := dev
 
 CLIENT_TARGETS := $(shell sed -nE 's/^([a-z-]+):.*/\1/p' client/Makefile)
 SERVER_TARGETS := $(filter-out help,$(shell sed -nE 's/^([a-z-]+):.*/\1/p' server/Makefile))
@@ -8,10 +8,23 @@ SERVER_TARGETS := $(filter-out help,$(shell sed -nE 's/^([a-z-]+):.*/\1/p' serve
 CLASH := $(filter $(CLIENT_TARGETS),$(SERVER_TARGETS))
 $(if $(CLASH),$(error client/ and server/ both have: $(CLASH). Rename one so the root can tell them apart))
 
-.PHONY: help $(CLIENT_TARGETS) $(SERVER_TARGETS)
+.PHONY: help dev prod $(CLIENT_TARGETS) $(SERVER_TARGETS)
+
+## Local backend in Docker, then the debug app on the simulator, signed in to the demo account (no Face ID), registered for push
+dev:
+	@$(MAKE) --no-print-directory -C server up
+	@until curl -sf localhost:8000/health >/dev/null; do sleep 1; done
+	@$(MAKE) --no-print-directory -C client run LAUNCH_ARGS="-signInToDemo -skipLock -quietPush"
+
+## The release app on the simulator, freshly installed (local backend until the live one is set in client/project.yml)
+prod:
+	@$(MAKE) --no-print-directory -C client run CONFIGURATION=Release FRESH=1
 
 ## List every command
 help:
+	@echo "Start here"
+	@echo "  make dev          Local backend in Docker + the app on the simulator, signed in to the demo account"
+	@echo "  make prod         The release app on the simulator, freshly installed\n"
 	@echo "App (client/)"
 	@awk '/^## /{ if (!d) d = substr($$0, 4); next } /^[a-z-]+:/{ if (d) { split($$0, t, ":"); printf "  make %-12s %s\n", t[1], d } } { d = "" }' client/Makefile
 	@echo "\nBackend (server/, in Docker)"

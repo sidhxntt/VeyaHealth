@@ -1,4 +1,4 @@
-"""Local demo data: one account the simulator signs into (demo@veyawell.app, through
+"""Local demo data: one account the simulator signs into (demo@veyahealth.app, through
 /v1/auth/dev), with everything the app shows: symptom notes, lab reports and
 prescriptions (with their pages), medicines and a week of doses, goals and checks,
 running and past challenges, the profile and settings, the watch numbers, and My Fitness (six

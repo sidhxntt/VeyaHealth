@@ -62,4 +62,6 @@ class Record(Timestamps, Base):
     client_updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     deleted: Mapped[bool] = mapped_column(Boolean, default=False)
     payload: Mapped[dict | None] = mapped_column(EncryptedJSON)
+    # The profile and settings only: key → when it last changed (ISO 8601), so they merge key by key.
+    key_times: Mapped[dict | None] = mapped_column(EncryptedJSON)
     seq: Mapped[int] = mapped_column(BigInteger, record_seq, server_default=record_seq.next_value())

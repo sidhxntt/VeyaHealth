@@ -1,7 +1,7 @@
 "use client";
 // Construct Design · layer-stack. Its motion is tuned by hand: leave the physics. https://www.tobiadonadon.com/projects/construct/design?block=layer-stack
 //
-// VeyaWell's version, for How it works: on the site's light lilac instead of the design's dark ground. The plates are
+// Veya Health's version, for How it works: on the site's light lilac instead of the design's dark ground. The plates are
 // white with a lilac rim and lilac edges, the drawings in My Health's deep purple (#5E4BB0, also the default accent),
 // the words in the site's ink and greys, and every label in the site's own font (Inter Tight, tabular figures) instead
 // of a mono face. A layer can name which drawing its plate wears (`face`). The springs, the timings, the drag, the

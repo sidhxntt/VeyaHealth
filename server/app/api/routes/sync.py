@@ -15,8 +15,9 @@ router = APIRouter(prefix="/v1/sync", tags=["sync"])
 @router.post("/push", response_model=PushResponse)
 async def push(body: PushRequest, session: SessionDep, user: CurrentUser) -> PushResponse:
     """Sends what changed on this device. Changes older than the server's copy
-    are rejected with the server's copy, for the device to take."""
-    return await sync.push(session, user.id, body.changes)
+    are rejected with the server's copy, for the device to take; changes the
+    server can't take are skipped and listed, and the rest still sync."""
+    return await sync.push(session, user.id, body.changes, explicit_deletes=body.explicit_deletes)
 
 
 @router.get("/pull", response_model=PullResponse)

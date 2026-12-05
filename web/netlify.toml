@@ -1,4 +1,4 @@
-# VeyaWell's landing site on Netlify: a static Next.js export.
+# Veya Health's landing site on Netlify: a static Next.js export.
 # Deploy from web/ with `netlify deploy --build --prod`.
 [build]
   command = "npm run build"

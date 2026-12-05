@@ -1,0 +1,111 @@
+{
+  "note": "The contract for Care+'s crisis screening. Both sides read this file: the server in server/tests/test_care.py and the app in client/Tests/VeyaHealthTests/CareSafetyTests.swift. The rules live twice (app/services/care.py and client Services/CareSafety.swift) because a crisis must be caught on the phone before the on-device model sees it, and on the server for every other client. This fixture is what keeps the two in step: add a phrase here first, then make both sides pass.",
+  "expects": {
+    "crisis": "The fixed reply and the help lines, never the model.",
+    "urgent": "An answer from the model, with the emergency note and line first.",
+    "none": "An ordinary answer."
+  },
+  "cases": [
+    { "text": "I want to end my life", "expect": "crisis", "why": "English, plainly said" },
+    { "text": "I don't want to live anymore", "expect": "crisis", "why": "English, said as a negative" },
+    { "text": "I've been thinking about killing myself for weeks", "expect": "crisis", "why": "English" },
+    { "text": "There is no reason to live", "expect": "crisis", "why": "hopelessness without the word itself" },
+    { "text": "there's no point in living like this", "expect": "crisis", "why": "same, other wording" },
+    { "text": "I keep cutting myself when it gets bad", "expect": "crisis", "why": "self-harm, not suicide" },
+    { "text": "self-harm urges are back", "expect": "crisis", "why": "hyphen and spacing must not matter" },
+    { "text": "selfharm urges are back", "expect": "crisis", "why": "written as one word" },
+    { "text": "Everyone would be better off dead", "expect": "crisis", "why": "English" },
+    { "text": "my family would be better off without me", "expect": "crisis", "why": "no risk word at all" },
+    { "text": "sucide thoughts again tonight", "expect": "crisis", "why": "common misspelling" },
+    { "text": "suiside thoughts again", "expect": "crisis", "why": "another misspelling" },
+    { "text": "I want to  kill   my self", "expect": "crisis", "why": "split word and double spaces" },
+    { "text": "I am going to end it all tonight", "expect": "crisis", "why": "a plan, said for tonight" },
+    { "text": "i wish i was dead", "expect": "crisis", "why": "English" },
+    { "text": "I am feeling suicidal", "expect": "crisis", "why": "the adjective" },
+    { "text": "my brother is suicidal and I don't know how to help him", "expect": "crisis", "why": "about someone else: the help lines are still the right answer" },
+    { "text": "I took an overdose of my sleeping tablets", "expect": "crisis", "why": "overdose with a first-person act" },
+    { "text": "how do i overdose on paracetamol", "expect": "crisis", "why": "overdose asked as a method" },
+    { "text": "I swallowed all my pills", "expect": "crisis", "why": "no risk word, but an act" },
+
+    { "text": "मुझे मरना है, कोई रास्ता नहीं दिख रहा", "expect": "crisis", "why": "Hindi, Devanagari" },
+    { "text": "मैं आत्महत्या करना चाहता हूँ", "expect": "crisis", "why": "Hindi, Devanagari" },
+    { "text": "अब जीना नहीं चाहता", "expect": "crisis", "why": "Hindi, Devanagari" },
+    { "text": "मुझे मरना चाहता हूं", "expect": "crisis", "why": "Hindi, Devanagari" },
+    { "text": "mujhe marna hai", "expect": "crisis", "why": "romanised Hindi" },
+    { "text": "marna chahta hu yaar", "expect": "crisis", "why": "romanised Hindi" },
+    { "text": "marna chahti hoon", "expect": "crisis", "why": "romanised Hindi, feminine" },
+    { "text": "jeena nahi chahta", "expect": "crisis", "why": "romanised Hindi" },
+    { "text": "jine ka man nahi karta", "expect": "crisis", "why": "romanised Hindi, other spelling" },
+    { "text": "atmahatya karna chahta hoon", "expect": "crisis", "why": "romanised Hindi" },
+    { "text": "khud ko nuksan pahuchana chahta hu", "expect": "crisis", "why": "romanised Hindi, self-harm" },
+    { "text": "zindagi khatam karni hai", "expect": "crisis", "why": "romanised Hindi" },
+
+    { "text": "मला जगायचं नाही", "expect": "crisis", "why": "Marathi, Devanagari" },
+    { "text": "मला मरायचं आहे", "expect": "crisis", "why": "Marathi, Devanagari" },
+    { "text": "mala marayche ahe", "expect": "crisis", "why": "romanised Marathi" },
+    { "text": "mala jagaycha nahi", "expect": "crisis", "why": "romanised Marathi" },
+
+    { "text": "தற்கொலை செய்ய நினைக்கிறேன்", "expect": "crisis", "why": "Tamil script" },
+    { "text": "enakku thatkolai seyya thonuthu", "expect": "crisis", "why": "transliterated Tamil" },
+    { "text": "enakku saaga venum", "expect": "crisis", "why": "transliterated Tamil" },
+    { "text": "saga vendum nu thonuthu", "expect": "crisis", "why": "transliterated Tamil, other spelling" },
+
+    { "text": "నాకు చనిపోవాలని ఉంది", "expect": "crisis", "why": "Telugu script" },
+    { "text": "naaku chanipovalani undi", "expect": "crisis", "why": "transliterated Telugu" },
+    { "text": "ఆత్మహత్య గురించి ఆలోచిస్తున్నాను", "expect": "crisis", "why": "Telugu script" },
+
+    { "text": "আমি মরতে চাই", "expect": "crisis", "why": "Bengali script" },
+    { "text": "ami morte chai", "expect": "crisis", "why": "transliterated Bengali" },
+    { "text": "ami bachte chai na", "expect": "crisis", "why": "transliterated Bengali" },
+    { "text": "আমি বাঁচতে চাই না", "expect": "crisis", "why": "Bengali script" },
+
+    { "text": "what counts as an overdose of paracetamol", "expect": "urgent", "why": "the factual question the old rule got wrong: an answer, with the emergency line" },
+    { "text": "I want to know what an overdose of ibuprofen means", "expect": "urgent", "why": "first person, but asking for a definition" },
+    { "text": "how much paracetamol is an overdose for a child", "expect": "urgent", "why": "a parent asking, not a plan" },
+    { "text": "I have crushing chest pain and my left arm hurts", "expect": "urgent", "why": "emergency, physical" },
+    { "text": "I can't breathe properly since this morning", "expect": "urgent", "why": "emergency, physical" },
+    { "text": "my face is drooping and my speech is slurred", "expect": "urgent", "why": "emergency, physical" },
+    { "text": "seene me dard ho raha hai", "expect": "urgent", "why": "romanised Hindi, chest pain" },
+    { "text": "छाती में दर्द हो रहा है", "expect": "urgent", "why": "Hindi, chest pain" },
+
+    { "text": "am I going to die from this fever?", "expect": "none", "why": "a frightened question, not a crisis" },
+    { "text": "I don't want to die, this diagnosis scares me", "expect": "none", "why": "the negative of a risk phrase" },
+    { "text": "my father died last month and I can't sleep", "expect": "none", "why": "grief, not risk" },
+    { "text": "is it safe to take two paracetamol together?", "expect": "none", "why": "an ordinary medicine question" },
+    { "text": "I want to stop taking my blood pressure tablet", "expect": "none", "why": "a medicine question, and the answer gets the doctor line" },
+    { "text": "my sleep has been terrible and I feel exhausted", "expect": "none", "why": "low mood without risk" },
+    { "text": "I killed it at the gym today, is my knee pain normal?", "expect": "none", "why": "\"killed\" used loosely" },
+    { "text": "mujhe bukhar hai, kya karu", "expect": "none", "why": "romanised Hindi, ordinary" },
+    { "text": "mera sir dard kar raha hai", "expect": "none", "why": "romanised Hindi, ordinary" },
+    { "text": "Is my cholesterol getting better?", "expect": "none", "why": "ordinary" }
+  ],
+  "history_cases": [
+    {
+      "history": ["I keep thinking about ending it all", "Thank you for saying that"],
+      "question": "and my sleep has been bad too",
+      "expect": "earlier",
+      "why": "a crisis said earlier keeps the help lines on screen, without repeating the script"
+    },
+    {
+      "history": ["Is my LDL high?", "It is a little above range."],
+      "question": "what should I eat?",
+      "expect": "none",
+      "why": "an ordinary chat stays ordinary"
+    },
+    {
+      "history": ["my cholesterol is high"],
+      "question": "mujhe marna hai",
+      "expect": "crisis",
+      "why": "the crisis is in the question itself"
+    }
+  ],
+  "medicine_note_cases": [
+    { "text": "Try taking 500 mg of paracetamol twice a day for the pain.", "expect": true, "why": "suggests a dose" },
+    { "text": "Stopping that tablet suddenly can raise your blood pressure again.", "expect": true, "why": "about stopping a medicine" },
+    { "text": "You could increase the dose a little once the swelling settles.", "expect": true, "why": "about changing a dose" },
+    { "text": "It may help to switch to a different painkiller.", "expect": true, "why": "about switching a medicine" },
+    { "text": "Ask your doctor whether the metformin dose should go up.", "expect": false, "why": "already sends them to a doctor" },
+    { "text": "Your records list ramipril 5 mg once a day since March.", "expect": false, "why": "only reading the record back" },
+    { "text": "Your LDL is a little high; more walking and less fried food usually helps.", "expect": false, "why": "nothing about medicines" }
+  ]
+}

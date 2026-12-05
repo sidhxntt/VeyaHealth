@@ -2,7 +2,7 @@
 // Construct Design · kin. Its motion is tuned by hand: leave the physics. https://www.tobiadonadon.com/projects/construct/design?block=kin
 
 /**
- * KIN, made VeyaWell's Health Profile section.
+ * KIN, made Veya Health's Health Profile section.
  *
  * The design's glass tube of blood stays (lab reports are where most of the profile starts), but the beam now reads
  * one person's whole cross-metric profile along it: labs, vitals, sleep, activity, medicines, symptoms and mind, each

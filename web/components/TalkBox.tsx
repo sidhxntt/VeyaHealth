@@ -2,7 +2,7 @@
 // Construct Design · talk-box. Its motion is tuned by hand: leave the physics. https://www.tobiadonadon.com/projects/construct/design?block=talk-box
 
 /**
- * TALK BOX, as Care+ in the VeyaWell app.
+ * TALK BOX, as Care+ in the Veya Health app.
  *
  * The app's Care+ is this device (Design/TalkBox.swift, TalkDemo.swift): a small moulded box you speak to, with a
  * pale inset screen, a speaker grill of punched holes, a keyboard key, a white "Hold to speak" key and a dark send
@@ -10,7 +10,7 @@
  * answers by assembling a tiny app in six strokes (a list, a ring, a split, a calendar), ticks its own boxes, then
  * clears for the next one. It leans toward the pointer; its light and its shadow move with it.
  *
- * VeyaWell's version: Care+'s teal body (#1FA5BA) with its ink (#042630) for the wall and the shadows, and the glint
+ * Veya Health's version: Care+'s teal body (#1FA5BA) with its ink (#042630) for the wall and the shadows, and the glint
  * (#B0ECF6) as the light through the grill; it plays the app's own demo requests (the health score as a ring, each
  * part of the Health Profile as a split, today's medicines as a list, symptom notes as a calendar), plus what to do
  * about a lab value. The split shows each part's own value. Everything else is the design's.
@@ -647,6 +647,8 @@ const css = `
   transform: perspective(1500px) rotateX(calc(var(--tkb-ty, 0) * -6deg)) rotateY(calc(var(--tkb-tx, 0) * 8deg));
 }
 .tkb-dev { position: absolute; left: 0; top: 0; width: 348px; height: 516px; zoom: var(--tkb-k, 1); }
+/* browsers without CSS zoom (Firefox before 126) scale it instead; the box around it is already sized */
+@supports not (zoom: 1) { .tkb-dev { transform: scale(var(--tkb-k, 1)); transform-origin: 0 0; } }
 .tkb-body {
   position: absolute; inset: 0; border-radius: 46px; background: var(--tkb-tone);
   --tkb-wall: color-mix(in srgb, var(--tkb-tone) 66%, #042630);

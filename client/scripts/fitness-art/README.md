@@ -13,7 +13,7 @@ file as embedded WebP images and moves them with baked keyframes in a 4 s loop.
 ```sh
 pip install bpy==4.2.0            # needs Python 3.11
 for n in meal sugar fried night ladder smoke alcohol detox move own sleep fatigue heart meds symptoms labs mind women men fatloss gain recomp bulk endurance cardio; do SKIPALL=1 python3.11 scene.py $n final 96 800; done
-python3 build.py final out [names…] # out/*.json → client/Sources/VeyaWell/Resources/Lottie/
+python3 build.py final out [names…] # out/*.json → client/Sources/VeyaHealth/Resources/Lottie/
 ```
 
 Leave out `SKIPALL=1` to also render `<name>_all.png`, the whole picture, for checking.

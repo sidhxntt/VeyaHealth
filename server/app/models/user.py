@@ -7,6 +7,7 @@ from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, Timestamps
+from app.security.crypto import EncryptedJSON
 
 
 class User(Timestamps, Base):
@@ -31,6 +32,9 @@ class Identity(Timestamps, Base):
     provider: Mapped[str] = mapped_column(String(20))
     subject: Mapped[str] = mapped_column(String(255))
     email: Mapped[str | None] = mapped_column(String(320))
+    # Sign in with Apple only: Apple's refresh token, swapped from the app's one-time code, kept (encrypted) only to
+    # revoke the sign-in when the account is deleted (App Store rule 5.1.1(v)).
+    apple_refresh_token: Mapped[str | None] = mapped_column(EncryptedJSON)
 
     user: Mapped[User] = relationship(back_populates="identities")
 
@@ -50,3 +54,17 @@ class RefreshToken(Timestamps, Base):
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     device_name: Mapped[str | None] = mapped_column(String(120))
+    # The pair this token was swapped for (encrypted), kept for a short grace window after it's used: a reply lost
+    # on the way back, or two requests refreshing at once, get the same new pair instead of ending the session.
+    # Cleared once the window is over.
+    replacement: Mapped[dict | None] = mapped_column(EncryptedJSON)
+
+
+class AccountMerge(Timestamps, Base):
+    """An account merged into another (`accounts.merge_accounts`). A phone still signed in to the merged-away
+    account learns from this, when it signs in to the kept one, that its unsynced changes belong there too."""
+
+    __tablename__ = "account_merges"
+
+    merged_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    into_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)

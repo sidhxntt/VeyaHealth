@@ -1,6 +1,6 @@
 {
  "account": {
-  "email": "demo@veyawell.app",
+  "email": "demo@veyahealth.app",
   "name": "Sid"
  },
  "anchor": "2026-11-17",
@@ -1318,7 +1318,8 @@
    "id": "me",
    "kind": "setting",
    "payload": {
-    "dailyMetrics.watchConnected": true
+    "dailyMetrics.watchConnected": true,
+    "onboarding.done": true
    }
   },
   {

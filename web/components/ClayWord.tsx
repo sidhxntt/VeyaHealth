@@ -1,4 +1,4 @@
-// The splash's wordmark, for the web: "VEYAWELL" in clay, as the app's ScriptOver(clay: true) draws it.
+// The splash's wordmark, for the web: "VEYAHEALTH" in clay, as the app's ScriptOver(clay: true) draws it.
 // Same build, layer for layer (sizes in the app's own units: 88pt type, so 1 unit = 1/88 em):
 //   a soft shadow on the ground (black 30%, 13 down, blur 7), the side (eight copies stepping down a unit at a
 //   time, each darker toward the bottom: the tone mixed with black by .22 + .16·k/8), a lit lip (white 70%,
@@ -23,7 +23,7 @@ const hex = (h: string) => {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 };
 
-export default function ClayWord({ word = "VEYAWELL", tone = "#A792EF", className, label = "VeyaWell" }: Props) {
+export default function ClayWord({ word = "VEYAHEALTH", tone = "#A792EF", className, label = "Veya Health" }: Props) {
   const [r, g, b] = hex(tone);
   const u = (n: number) => `${(n / 88).toFixed(4)}em`;
   const shade = (k: number) => {

@@ -24,7 +24,8 @@ class AskRequest(BaseModel):
     # answer is grounded in the person's own records.
     profile: str | None = Field(default=None, max_length=12000)
     history: list[Turn] = Field(default_factory=list, max_length=20)
-    # ISO region for help lines ("IN", "US", ...). Defaults to India.
+    # ISO region for help lines ("IN", "US", ...). Left out when the phone doesn't say
+    # where it is, and then the lines are the emergency number rather than a guess.
     region: str | None = Field(default=None, min_length=2, max_length=2)
 
 
@@ -37,6 +38,9 @@ class HelpLine(BaseModel):
 class Safety(BaseModel):
     crisis: bool = False
     urgent: bool = False
+    # Self-harm came up earlier in this chat, not in the question just asked: the answer
+    # is the model's as usual, but the help lines stay on screen for the rest of it.
+    earlier_crisis: bool = False
     message: str | None = None
     lines: list[HelpLine] = Field(default_factory=list)
 

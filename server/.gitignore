@@ -5,3 +5,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 storage/
+
+# Apple keys (.p8): Sign in with Apple, APNs. Never committed.
+secrets/
+*.p8

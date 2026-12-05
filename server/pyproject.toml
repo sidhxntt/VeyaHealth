@@ -1,7 +1,7 @@
 [project]
-name = "veyawell-server"
+name = "veyahealth-server"
 version = "0.1.0"
-description = "VeyaWell backend: accounts, sync, document reading and Care+"
+description = "Veya Health backend: accounts, sync, document reading and Care+"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",
@@ -12,9 +12,16 @@ dependencies = [
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
     "pyjwt[crypto]>=2.10",
-    "httpx>=0.28",
+    # http2: APNs only speaks HTTP/2.
+    "httpx[http2]>=0.28",
     "cryptography>=44",
     "arq>=0.26",
+    # Care+ and document reading through Claude.
+    "anthropic>=1.0",
+    # Errors (Sentry), metrics (Prometheus) and documents in S3.
+    "sentry-sdk>=2.20",
+    "prometheus-client>=0.21",
+    "boto3>=1.35",
     "redis>=5.2",
     "python-multipart>=0.0.18",
     "pillow>=11",
@@ -41,6 +48,8 @@ filterwarnings = ["ignore::DeprecationWarning"]
 [tool.ruff]
 line-length = 140
 target-version = "py312"
+# Local keys and their check script, never shipped.
+extend-exclude = ["secrets"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "ASYNC", "S"]

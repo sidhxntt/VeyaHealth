@@ -19,7 +19,10 @@ import uuid
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-# Days are the person's (India); the app stores local midnights and moments in UTC.
+from app.seed import days as day_keys
+
+# Days are the person's (India). The app stores a day as a day key (noon UTC of its date, see days.py) and
+# moments in UTC.
 TZ = ZoneInfo("Asia/Kolkata")
 NAMESPACE = uuid.UUID("5f0c7a3e-9d2b-4c1e-8a7f-3b6d2e1f4a90")
 # How far back the food, weigh-ins and workouts go (the history's 6-month view).
@@ -170,6 +173,11 @@ def _at(day: date, hour: int = 0, minute: int = 0) -> str:
     return _wire(datetime.combine(day, time(hour, minute), TZ))
 
 
+def _key(day: date) -> str:
+    """A day as the app stores one (Models/Day.swift)."""
+    return day_keys.key(day)
+
+
 def _reference_seconds(moment: datetime) -> float:
     """A date as Swift's JSONEncoder writes it by default: seconds since 1 January 2001 (UTC)."""
     return (moment - datetime(2001, 1, 1, tzinfo=UTC)).total_seconds()
@@ -181,7 +189,7 @@ def _food(day: date, slot: str, index: int, food: str, grams: float, portion: st
     hour, minute = MEAL_TIMES[slot]
     moment = _at(day, hour, min(59, minute + minute_offset))
     payload = {
-        "day": moment,
+        "day": _key(day),
         "mealRaw": slot,
         "name": name,
         "foodID": food,
@@ -388,7 +396,7 @@ def workouts(today: date) -> list[tuple[str, str, dict]]:
                 plan_id,
                 {
                     "createdAt": _at(start, 9, 30),
-                    "startDate": _at(start),
+                    "startDate": _key(start),
                     "answersJSON": json.dumps(answers),
                     "contentJSON": json.dumps(content),
                 },
@@ -410,7 +418,7 @@ def workouts(today: date) -> list[tuple[str, str, dict]]:
                     _id("workout", day.isoformat()),
                     {
                         "plan": plan_id,
-                        "day": _at(day),
+                        "day": _key(day),
                         "sessionID": session["id"],
                         "ticked": ticked,
                         "done": done,
@@ -429,7 +437,7 @@ def _challenge(key: str, title: str, days: int, start: date, seen: bool, reasons
             "kindID": "custom",
             "customTitle": title,
             "goalDays": days,
-            "startDate": _at(start),
+            "startDate": _key(start),
             "createdAt": _at(start, 9, 0),
             "baseline": 0,
             "target": 0,
@@ -467,7 +475,7 @@ def challenges(today: date) -> list[tuple[str, str, dict]]:
                     _id("challenge-log", key, day.isoformat()),
                     {
                         "challenge": record[1],
-                        "date": _at(day),
+                        "date": _key(day),
                         "kept": kept(day, i),
                         "restored": False,
                     },

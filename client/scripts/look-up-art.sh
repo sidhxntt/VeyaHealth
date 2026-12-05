@@ -4,7 +4,7 @@
 # Both are kept lossless: the map's values are data, not a picture.
 set -e
 base="https://www.tobiadonadon.com/design/components/look-up"
-dir="Sources/VeyaWell/Resources/Assets.xcassets/LookUp"
+dir="Sources/VeyaHealth/Resources/Assets.xcassets/LookUp"
 tmp=$(mktemp -d)
 mkdir -p "$dir"
 printf '{\n  "info" : { "author" : "xcode", "version" : 1 }\n}\n' > "$dir/Contents.json"

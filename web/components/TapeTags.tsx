@@ -30,7 +30,7 @@
  * Sound: silent until the visitor interacts, when `sound` is false, and when
  * <html data-cd-mute="1">.
  *
- * VeyaWell's version: the "pastel" palette leads with My Health's lilac (#C4B6F6), the labels are in the site's font
+ * Veya Health's version: the "pastel" palette leads with My Health's lilac (#C4B6F6), the labels are in the site's font
  * (uppercase, tracked, as the design sets them), and there is `TapeTag`, one label on its own in the flow of a
  * page, used for every section's tag: the same peel, press and breeze, its own gust every 3.6 s (`delay` staggers
  * them). Motion and timing are the design's, untouched.
