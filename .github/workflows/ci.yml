@@ -35,7 +35,7 @@ jobs:
           docker compose up -d --wait db redis
           docker compose run --rm api pytest -q
       # Runtime packages only (no dev group), pinned and hashed from uv.lock, checked against PyPI's advisories.
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - name: Known vulnerabilities in runtime packages
         run: |
           uv export --frozen --no-dev --no-emit-project -q -o "$RUNNER_TEMP/requirements.txt"
