@@ -113,11 +113,11 @@ stays Python (FastAPI), only the workflow is copied.
 
 ## 6. Going live (Railway, as VeyaMoney)
 
-- [ ] Railway: API, worker and migrate, managed Postgres and Redis, S3; the ops files are ready: `ops/railway-backup/` and
-      `ops/railway-alloy/` copied over.
-- [ ] Production settings: `ENV=production`, `JWT_SECRET`, `ENCRYPTION_KEYS` (`make keys`), the Apple keys,
-      `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_IDS`.
-- [ ] The live API URL in the Release config of `project.yml`.
+- [x] Railway: the `veya-health` project, described in `.railway/railway.ts` — Postgres, Redis, two buckets, the API
+      (migrations as its pre-deploy command), the worker, Alloy and the nightly backup (6 Dec 2026).
+- [x] Production settings, set on the api and worker services. `ANTHROPIC_API_KEY` is Veya Money's for now: swap it
+      for one of Veya Health's own.
+- [x] The live API URL in the Release config of `project.yml`: https://api-production-45ff7119.up.railway.app
 - [ ] Sentry projects in `veyastudios`: `veyahealth-ios` and the API.
 - [x] GitHub Actions `ci.yml`: pytest and ruff in Docker, `pip-audit`, the website build (5 Dec 2026).
 - [ ] Website: `/legal/terms` and `/legal/privacy` linked from the app; `.well-known/apple-app-site-association`
@@ -137,8 +137,9 @@ stays Python (FastAPI), only the workflow is copied.
 Built and tested: see DESIGN.md › Edge cases. Still needs you:
 - [ ] Turn on **Time Sensitive Notifications** on the App ID (developer.apple.com, Sanskar); the App Store API can't. Then
       regenerate the "Veya Health App Store" profile (`make ipa` can't sign medicine reminders' entitlement until then).
-- [ ] Set `FORWARDED_ALLOW_IPS` to Railway's proxy range on the API service.
-- [ ] Save the encryption keys in a password manager; turn on versioning on the documents bucket; a backup bucket.
+- [x] `FORWARDED_ALLOW_IPS` on the API service, set to the private ranges Railway's edge reaches it from.
+- [ ] Save `ENCRYPTION_KEYS` and `JWT_SECRET` (made on 6 Dec 2026, in the api service's variables) in the password
+      manager; turn on versioning on the documents bucket. The backup bucket is made and a run is checked.
 - [ ] Decisions: DPDP parental consent (the app refuses under-18s for now); drug-interaction checks (needs a clinical
       database); monthly, tapering and on-off medicine schedules; copper vs hormonal IUD; breastfeeding energy (ICMR
       600/520 kcal now, or IOM 330/400); the default emergency-number wording outside India; the same dose or weigh-in
