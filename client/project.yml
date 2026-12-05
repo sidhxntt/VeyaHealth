@@ -127,10 +127,8 @@ targets:
         # dSYMs, so crash reports can be symbolicated.
         release:
           DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
-          # TODO(live-api): TestFlight and App Store builds (and `make prod`) talk to the live backend once it's
-          # hosted (checklist.md › 6). Until then Release builds use http://localhost:8000 like Debug ones, and
-          # an archive (`make ipa`) stops with an error (the script below).
-          # VEYAHEALTH_API_URL: https://<live api>
+          # TestFlight and App Store builds (and `make prod`) talk to the live backend on Railway.
+          VEYAHEALTH_API_URL: https://api-production-45ff7119.up.railway.app
     # An archive (TestFlight, the App Store) must never ship talking to http://localhost or any plain-http
     # address: it fails unless VEYAHEALTH_API_URL is the live API's https address. Simulator and debug builds
     # (`make dev`, `make prod`, `make phone`) aren't archives and go on as before.

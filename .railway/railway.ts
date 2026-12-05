@@ -6,14 +6,16 @@
 //
 //   railway config plan     what would change (read-only)
 //   railway config apply    make it so
-import { bucket, defineRailway, github, postgres, preserve, project, redis, service } from "railway/iac";
+import { bucket, database, defineRailway, github, postgres, preserve, project, service } from "railway/iac";
 
 const REPO = "sidhxntt/VeyaHealth";
 const BRANCH = "main";
 
 export default defineRailway(() => {
   const db = postgres("postgres");
-  const cache = redis("redis");
+  // The official image, not railwayapp/redis: Railway's own start command calls docker-entrypoint.sh,
+  // which only the official one has.
+  const cache = database("redis", "redis", { image: "redis:8.2" });
   // Railway's own object storage, in Singapore (the closest region to the people using the app):
   // the documents people upload, and the nightly database dumps. Each bucket's S3 credentials are set
   // on the services that use it.
@@ -55,6 +57,8 @@ export default defineRailway(() => {
     LOKI_USER: preserve(),
     LOKI_TOKEN: preserve(),
     SENTRY_DSN: preserve(),
+    SENTRY_ENVIRONMENT: "production",
+    SENTRY_TRACES_SAMPLE_RATE: "0.1",
 
     // Documents read at once. Railway gives the container no CPU quota to read, so it's said here.
     DOCUMENT_JOBS: "2",

@@ -254,6 +254,34 @@ registers without the permission prompt and real sandbox pushes arrive in Notifi
 - After setting or changing them, run `python -m app.keycheck` in the API container (`make keys-check` locally). It prints how many values each key reads and exits 1 if anything can't be read; it never prints a key. The API also logs this at startup ("encryption keys: … checked; read by key 1: …"), and in production refuses to start when the keys read none of the sampled data, so a wrong key set can't go live and write data nothing else can read.
 - Rotating: make a key (`make keys`), save it in the password manager, put it first in `ENCRYPTION_KEYS` (`new,old`), deploy, and run the keys check. New data now uses it and old data still reads. To retire the old key, run `python -m app.keycheck --rotate` (re-encrypts every value and file the old key wrote; safe while the app runs), check that the report shows only key 1, wait a day (Idempotency-Key replies, which it skips, are gone by then), then remove the old key and run the check again. Keep the retired key in the password manager until the oldest database backup made before the rotation has expired (30 days).
 
+### On Railway
+
+The live backend is the `veya-health` project on Railway, and `.railway/railway.ts` at the repo root says what
+it is: Postgres, Redis, two buckets (documents, nightly dumps), the API, the worker, the Alloy that sends
+metrics to Grafana Cloud, and the backup cron. Change the file, not the dashboard:
+
+```
+npm install                 # once, for the Railway SDK the file imports
+railway config plan         # what would change; changes nothing
+railway config apply        # make it so
+```
+
+The API and the worker deploy from `main` on each push, build `server/Dockerfile`, and run the same image: the
+API as uvicorn (the image listens on `$PORT`), the worker as `arq app.worker.WorkerSettings`. `alembic upgrade
+head` runs as the API's pre-deploy command, so a migration that fails stops the release.
+
+Secrets are never in the file: it says `preserve()`, and the values are set once and kept by Railway.
+
+```
+railway variable set --service api --skip-deploys "ANTHROPIC_API_KEY=..."
+railway variable list --service api --json | python3 -c "import json,sys; print(*sorted(json.load(sys.stdin)))"
+```
+
+`railway variable list` on its own prints every value, keys included; the second line above lists the names only.
+
+The .p8 keys are variables here, not files: `APPLE_SIGNIN_KEY` and `APNS_KEY` hold the key's text with `\n`
+between the lines (`APPLE_SIGNIN_KEY_PATH` and `APNS_KEY_PATH` are for a machine that can mount a file).
+
 **What to turn on** (each is built; nothing sends until it's set):
 1. **Error tracking (Sentry).** Create a Python project for the API in the `veyastudios` org (one project serves the API and the worker: events are tagged by service); set `SENTRY_DSN` on the API and the worker (and `GIT_SHA`, or Railway's `RAILWAY_GIT_COMMIT_SHA` is used). For the app, paste the `veyahealth-ios` DSN into `SENTRY_DSN` in `client/project.yml`.
 2. **Metrics, logs and alerts (Grafana Cloud).** On Railway: deploy `ops/railway-alloy/` as its own service with the variables in its `config.alloy` header (`API_METRICS_TARGET`, `WORKER_METRICS_TARGET`, `METRICS_TOKEN`, `GRAFANA_CLOUD_PROMETHEUS_URL`, `GRAFANA_CLOUD_PROMETHEUS_USER`, `GRAFANA_CLOUD_API_KEY`, `HEALTH_URL`), and set `LOKI_URL`, `LOKI_USER`, `LOKI_TOKEN` on the API and worker. Elsewhere: run `ops/grafana-cloud/config.alloy` beside them. Then import `ops/observability/grafana/dashboards/veyahealth.json` and `ops/grafana-cloud/alert-rules.yaml` (Alerting › Alert rules › Import), and add a contact point (email or Slack) for the alerts.
