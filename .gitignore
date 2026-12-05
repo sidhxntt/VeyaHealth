@@ -21,3 +21,6 @@ client/scripts/foods/usda.json
 
 # Scratch: files kept aside while reworking a screen; never shipped.
 _to_delete/
+
+# The Railway IaC SDK (.railway/railway.ts); installed with `npm install`.
+node_modules/

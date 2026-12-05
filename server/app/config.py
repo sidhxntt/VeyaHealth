@@ -145,6 +145,17 @@ class Settings(BaseSettings):
             return cls.model_fields[info.field_name].get_default(call_default_factory=True)
         return value
 
+    @field_validator("database_url")
+    @classmethod
+    def _asyncpg(cls, value: str) -> str:
+        # A hosted Postgres (Railway, Heroku, Supabase) hands out `postgres://` or `postgresql://`, which
+        # SQLAlchemy reads as the synchronous driver; everything here is async, so the driver is named.
+        # libpq's `sslmode` isn't asyncpg's spelling either: SQLAlchemy's asyncpg dialect takes `ssl`.
+        for old, new in (("postgres://", "postgresql://"), ("postgresql://", "postgresql+asyncpg://")):
+            if value.startswith(old):
+                value = new + value[len(old) :]
+        return re.sub(r"([?&])sslmode=", r"\1ssl=", value)
+
     @field_validator("encryption_keys", "apple_bundle_ids", "google_client_ids", "cors_origins", mode="before")
     @classmethod
     def _split(cls, value: object) -> object:

@@ -632,3 +632,16 @@ async def test_keys_check_and_rotation(
     finally:
         monkeypatch.undo()
         crypto.cipher.cache_clear()
+
+
+def test_a_hosted_postgres_url_gets_the_async_driver() -> None:
+    # Railway and the rest hand out postgres:// or postgresql://, which SQLAlchemy reads as the blocking
+    # driver, and libpq's sslmode, which asyncpg doesn't take.
+    from app.config import Settings
+
+    def url(value: str) -> str:
+        return Settings(database_url=value).database_url
+
+    assert url("postgres://u:p@host:5432/db") == "postgresql+asyncpg://u:p@host:5432/db"
+    assert url("postgresql://u:p@host:5432/db?sslmode=require") == "postgresql+asyncpg://u:p@host:5432/db?ssl=require"
+    assert url("postgresql+asyncpg://u:p@host:5432/db") == "postgresql+asyncpg://u:p@host:5432/db"
