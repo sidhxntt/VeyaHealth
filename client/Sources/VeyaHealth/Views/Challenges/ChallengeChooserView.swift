@@ -53,7 +53,7 @@ struct ChallengeChooserView: View {
         .foregroundStyle((photoTheme?.cream ?? Theme.ink))
         .skyBackground(.challenges)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .enableInjection()
     }
 

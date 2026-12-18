@@ -46,6 +46,8 @@ enum MensLogKind: String, Codable, CaseIterable, Identifiable, Sendable {
 final class MensLog {
     /// Its id on the server and on every other device (see SyncEngine).
     var syncID: String = UUID().uuidString
+    /// A newer app's fields from the last pull, kept to send back (SyncRecords › SyncUnknown).
+    var syncUnknown: String = ""
     var day: Date
     var kindRaw: String
     var values: [Double]
@@ -116,7 +118,7 @@ struct MensSummary: Sendable {
 
     /// Average of the readings in the last 14 days.
     var average: (systolic: Int, diastolic: Int)? {
-        let since = Calendar.current.date(byAdding: .day, value: -14, to: .now) ?? .now
+        let since = Day.calendar.date(byAdding: .day, value: -14, to: .now) ?? .now
         let recent = readings.filter { $0.day >= since }
         guard !recent.isEmpty else { return nil }
         let s = Double(recent.map(\.systolic).reduce(0, +)) / Double(recent.count)
@@ -126,7 +128,7 @@ struct MensSummary: Sendable {
 
     /// Readings at 140/90 or above in the last 30 days.
     var highReadings: Int {
-        let since = Calendar.current.date(byAdding: .day, value: -30, to: .now) ?? .now
+        let since = Day.calendar.date(byAdding: .day, value: -30, to: .now) ?? .now
         return readings.filter { $0.day >= since && ($0.systolic >= 140 || $0.diastolic >= 90) }.count
     }
 
@@ -239,7 +241,7 @@ struct MenScreening: Identifiable, Hashable {
         }.map { screening in
             let last = person.details.screenings?[screening.id]
             let gap = screening.id == "men-cholesterol" && (person.has(.highCholesterol) || person.runs(.heartDisease)) ? 365 : screening.every
-            let due = last.map { (Calendar.current.dateComponents([.day], from: $0, to: .now).day ?? 0) >= gap } ?? true
+            let due = last.map { (Day.calendar.dateComponents([.day], from: $0, to: .now).day ?? 0) >= gap } ?? true
             return (screening, last, due)
         }
     }

@@ -31,7 +31,8 @@ struct CareTopic: Hashable, Identifiable {
     /// on). See DESIGN.md › Women-friendly and › Men-friendly.
     private static func womenAware(_ questions: [String], id: String, source: HealthSource) -> [String] {
         let person = UserProfile.current
-        guard !questions.isEmpty else { return questions }
+        // A magazine story keeps its own four questions.
+        guard !questions.isEmpty, !id.hasPrefix("magazine:") else { return questions }
         var extra: [String] = []
         if person.womensHealthEnabled, !id.hasPrefix("womens:") {
             let stage = person.stage ?? .periods
@@ -323,7 +324,12 @@ extension CareTopic {
             source: .metrics,
             title: content.title,
             summary: "\(content.summary) Week \(plan.week) of 4. Sessions: \(sessions). Working around: \(limits). Built around: \(content.notes.map(\.text).joined(separator: " "))",
-            take: "Start a little easier than you think you need to; consistency over the four weeks matters more than any single session.",
+            // By the week it's in: "start a little easier" isn't advice for week 4 (18 Dec).
+            take: plan.week <= 1
+                ? "Start a little easier than you think you need to; consistency over the four weeks matters more than any single session."
+                : (plan.week >= 4
+                    ? "Last week of this plan: finish it steadily, then build the next one from how these four weeks went."
+                    : "Keep the sessions steady. Add a little only where last week felt comfortable; consistency matters more than any single session."),
             questions: ["Why is my plan built this way?", "Is this safe with my medicines?", "What if I miss a session?", "How should I feel after a workout?"]
         )
     }

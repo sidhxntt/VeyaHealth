@@ -220,12 +220,12 @@ struct HomeView: View {
     private var labsLine: String {
         let reports = documents.filter { $0.kind == .labReport }
         guard let latest = reports.first else { return "Add your first report" }
-        return "\(reports.count) report\(reports.count == 1 ? "" : "s") · latest \(latest.createdAt.challengeDay)"
+        return "\(reports.count) report\(reports.count == 1 ? "" : "s") · latest \(latest.createdAt.formatted(.dateTime.day().month(.abbreviated)))"
     }
 
     private var symptomsLine: String {
         guard let last = notes.last else { return "No notes yet" }
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: last.createdAt), to: calendar.startOfDay(for: .now)).day ?? 0
         return days == 0 ? "Noted today" : "\(days) day\(days == 1 ? "" : "s") symptom-free"
     }
@@ -233,7 +233,7 @@ struct HomeView: View {
     private var prescriptionsLine: String {
         let prescriptions = documents.filter { $0.kind == .prescription }
         guard !prescriptions.isEmpty else { return "Your entire medical history in one place" }
-        let month = prescriptions.filter { Calendar.current.isDate($0.createdAt, equalTo: .now, toGranularity: .month) }.count
+        let month = prescriptions.filter { Day.calendar.isDate($0.createdAt, equalTo: .now, toGranularity: .month) }.count
         return month > 0 ? "\(month) added this month · \(prescriptions.count) on file" : "\(prescriptions.count) on file"
     }
 
@@ -245,7 +245,7 @@ struct HomeView: View {
     }
 
     static func greeting(_ date: Date) -> String {
-        switch Calendar.current.component(.hour, from: date) {
+        switch Day.calendar.component(.hour, from: date) {
         case 5..<12: "Good morning"
         case 12..<17: "Good afternoon"
         default: "Good evening"

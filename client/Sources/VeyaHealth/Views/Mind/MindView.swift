@@ -39,12 +39,20 @@ struct MindView: View {
     @State private var appeared = false
     @State private var tab: MindTab = .today
     @State private var showingHelp = false
+    /// Taps, for the Bloom scene behind (a tap on the water drops a ring).
+    @State private var sceneInput = SceneInput()
 
     enum MindTab: Hashable { case today, checks, insights, tools }
 
     enum Tool: String, Identifiable { case breathe, ground, thought, windDown, panic, gratitude, boosters, sleep; var id: Self { self } }
 
     private let accent = MindStyle.accent
+
+    /// Mind's teal: `sky` on a sky, its light mint on a dark photograph, its deep teal on the bright Bloom scene.
+    private func mint(sky: Color) -> Color {
+        guard let photoTheme else { return sky }
+        return photoTheme.light ? MindStyle.deep : MindStyle.light
+    }
 
     private var details: HealthDetails { UserProfile.resolvedDetails(detailsJSON, gender: genderRaw) }
 
@@ -140,8 +148,10 @@ struct MindView: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .skyBackground(.symptoms)
+        .environment(\.sceneInput, sceneInput)
+        .simultaneousGesture(SpatialTapGesture(coordinateSpace: .global).onEnded { sceneInput.touch($0.location) })
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .sheet(isPresented: $showingHelp) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -410,7 +420,7 @@ struct MindView: View {
                         }
                         Text(summary.streak > 1 ? "\(summary.streak) days in a row" : "Logged")
                             .font(Typography.caption)
-                            .foregroundStyle(photoTheme == nil ? accent : MindStyle.light)
+                            .foregroundStyle(mint(sky: accent))
                     }
                     Spacer(minLength: 0)
                 }
@@ -420,7 +430,7 @@ struct MindView: View {
                     withAnimation(.snappy) { editingMood = true }
                 }
                 .font(Typography.caption)
-                .foregroundStyle(photoTheme == nil ? MindStyle.deep : MindStyle.light)
+                .foregroundStyle(mint(sky: MindStyle.deep))
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
@@ -498,7 +508,7 @@ struct MindView: View {
     private func saveMood() throws {
         guard let mood else { return }
         // One mood a day: changing it replaces today's.
-        for log in logs where log.kind == .mood && Calendar.current.isDateInToday(log.day) { context.delete(log) }
+        for log in logs where log.kind == .mood && Day.calendar.isDateInToday(log.day) { context.delete(log) }
         context.insert(MindLog(kind: .mood, values: [Double(mood)], tags: MindStyle.tags.filter(tags.contains), note: note.trimmingCharacters(in: .whitespacesAndNewlines)))
         try context.save()
         MindCache.refresh(in: context)
@@ -568,7 +578,7 @@ struct MindView: View {
                 Link(destination: MindHelp.directory) {
                     Label("Find a free helpline in your country", systemImage: "globe")
                         .font(Typography.caption)
-                        .foregroundStyle(photoTheme == nil ? accent : MindStyle.light)
+                        .foregroundStyle(mint(sky: accent))
                 }
             }
             if let contact {
@@ -582,7 +592,7 @@ struct MindView: View {
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 8)
                         Image(systemName: "phone.arrow.up.right.fill")
-                            .foregroundStyle(photoTheme == nil ? accent : MindStyle.light)
+                            .foregroundStyle(mint(sky: accent))
                     }
                 }
                 .buttonStyle(CardButtonStyle())
@@ -610,7 +620,7 @@ struct MindView: View {
                         .fill(item.mood.map { MindStyle.color($0) } ?? (photoTheme?.cream ?? Theme.ink).opacity(0.06))
                         .aspectRatio(1, contentMode: .fit)
                         .overlay {
-                            if Calendar.current.isDateInToday(item.day) {
+                            if Day.calendar.isDateInToday(item.day) {
                                 RoundedRectangle(cornerRadius: 6, style: .continuous).stroke((photoTheme?.cream ?? Theme.ink), lineWidth: 1.5)
                             }
                         }
@@ -653,7 +663,7 @@ struct MindView: View {
         if summary.streak > 1 {
             Text("· \(summary.streak)-day streak")
                 .font(Typography.caption)
-                .foregroundStyle(photoTheme == nil ? accent : MindStyle.light)
+                .foregroundStyle(mint(sky: accent))
         }
     }
 
@@ -767,7 +777,7 @@ struct MindView: View {
         }
         if stage.tracksCycle {
             let cycle = CycleCache.summary
-            let calendar = Calendar.current
+            let calendar = Day.calendar
             let moods = summary.days(90).compactMap { item in item.mood.map { (item.day, $0) } }
             if cycle.starts.count >= 2, moods.count >= 10 {
                 let before = moods.filter { item in cycle.starts.contains { start in
@@ -835,7 +845,7 @@ struct MindView: View {
         let days = summary.days(30).compactMap { item in item.mood.map { (item.day, $0) } }
         func mean(_ list: [Double]) -> Double { list.reduce(0, +) / Double(max(list.count, 1)) }
         if days.count >= 7 {
-            let calendar = Calendar.current
+            let calendar = Day.calendar
             let short = days.filter { SampleDaily.values(for: calendar.date(byAdding: .day, value: -1, to: $0.0) ?? $0.0).sleep < 6.5 }.map { $0.1 }
             let long = days.filter { SampleDaily.values(for: calendar.date(byAdding: .day, value: -1, to: $0.0) ?? $0.0).sleep >= 7 }.map { $0.1 }
             if short.count >= 2, long.count >= 2 {
@@ -850,12 +860,12 @@ struct MindView: View {
                 out.append(Linked(symbol: "figure.walk", color: Theme.Metric.orange, text: "More active days are better days: \(String(format: "%.1f", mean(active))) on 8,000+ steps against \(String(format: "%.1f", mean(still))) under 5,000."))
             }
         }
-        let since = Calendar.current.date(byAdding: .day, value: -30, to: .now) ?? .now
+        let since = Day.calendar.date(byAdding: .day, value: -30, to: .now) ?? .now
         let related = notes.filter { $0.createdAt >= since && [.mood, .sleep, .fatigue, .head].contains($0.category) }
         if related.count >= 2 {
             out.append(Linked(symbol: "note.text", color: Theme.Card.symptoms, text: "\(related.count) mood, sleep, tiredness or headache notes in 30 days. They often travel together; Care+ can read them with your mood."))
         }
-        let sixty = Calendar.current.date(byAdding: .day, value: -60, to: .now) ?? .now
+        let sixty = Day.calendar.date(byAdding: .day, value: -60, to: .now) ?? .now
         if let rx = documents.first(where: { $0.kind == .prescription && $0.category == .mind && $0.createdAt >= sixty }) {
             out.append(Linked(symbol: "pills.fill", color: Theme.Card.medicines, text: "\(rx.items.first?.name ?? rx.displayTitle) started on \(rx.createdAt.formatted(.dateTime.day().month(.abbreviated))). The first weeks can feel up and down; tell your doctor how your mood changes, and don't stop it suddenly."))
         }

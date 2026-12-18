@@ -16,6 +16,10 @@ struct ContentView: View {
         case workoutSetup
         case workoutSession(String, Date)
         case documents(DocumentKind)
+        /// The lab tube: every lab result, read along a tube of blood (DESIGN.md › Documents › The lab tube).
+        case labRead
+        /// The medicine vial: each medicine in the prescriptions, as Rūna's pillars (DESIGN.md › Documents › The medicine vial).
+        case prescriptionVial
         case capture(DocumentKind)
         case document(PersistentIdentifier)
         case myHealth
@@ -25,6 +29,9 @@ struct ContentView: View {
         case medications
         case addMedication
         case healthProfile
+        case magazine
+        /// The magazine open at one story (its position in the issue): Care+'s "Read more", the Health Profile's card.
+        case magazineStory(Int)
         case challenges
         case challengeChooser
         /// `preset`: a "For women" challenge's name, for Your Own Challenge.
@@ -65,6 +72,9 @@ struct ContentView: View {
     @State private var introPassed = SyncEngine.shared.isSignedIn || Self.signsInToDemo
     /// A session saved on this iPhone is opening at launch: the splash waits without its sign-in buttons.
     @State private var restoring = SyncEngine.shared.isSignedIn || Self.signsInToDemo
+    /// Another account signed in while this iPhone keeps a copy with this many changes not sent (`SyncEngine.keptCopy`):
+    /// asked before opening it, as opening it removes them.
+    @State private var keptChanges: Int?
     /// Shown when sign-in or the first load from the backend fails.
     @AppStorage(AppLock.key) private var lockOn = false
     @State private var locked = AppLock.isOn
@@ -77,6 +87,9 @@ struct ContentView: View {
     @AppStorage(IntroSound.mutedKey) private var introMuted = false
     @AppStorage(ProfileKeys.name) private var name = ""
     @AppStorage(ProfileKeys.gender) private var genderRaw = Gender.male.rawValue
+    /// The stored date of birth, watched so a date that arrives in a later pull (or is corrected) checks the age
+    /// again (`ageStopped`). Read through `UserProfile.current`, which reads every stored form.
+    @AppStorage(ProfileKeys.birthday) private var birthdayStored: Double?
     @State private var path: [Route] = []
     /// Which of the three places is the root: Home, My Health or My Fitness (`AppNavBar`).
     @State private var tab: AppTab = .home
@@ -92,6 +105,13 @@ struct ContentView: View {
         !(isSignedIn && onboarded) && !introMuted && scenePhase == .active
     }
 
+    /// Onboarded on another iPhone (`onboarding.done` syncs) with a date of birth under `Birthday.minimumAge`: the
+    /// app stops at onboarding's age check (`AgeStopView`) instead of opening.
+    private var ageStopped: Bool {
+        _ = birthdayStored
+        return AgeStop.shows(signedIn: isSignedIn, onboarded: onboarded, birthday: UserProfile.current.birthday)
+    }
+
     var body: some View {
         ZStack {
             if isSignedIn && !onboarded {
@@ -105,6 +125,11 @@ struct ContentView: View {
                     }
                 }
                 .transition(.opacity)
+            } else if ageStopped {
+                // Only the age check, never onboarding again: that would rewrite the profile and clear the synced
+                // `onboarding.done` on every iPhone. Back to sign in, or a corrected date opens the app.
+                AgeStopView(onSignOut: { signOut() })
+                    .transition(.opacity)
             } else if isSignedIn {
                 NavigationStack(path: $path) {
                     Group {
@@ -149,18 +174,31 @@ struct ContentView: View {
                     // rather than morphing one into the other (5 Dec, seamless).
                     .id(shownTab)
                     .transition(.opacity)
+                    // Behind the clock, the photograph's own shade fading out: on these three screens there's no top
+                    // bar, and titles scrolled up under the status bar at full strength (18 Dec).
+                    .overlay(alignment: .top) {
+                        LinearGradient(colors: [Self.photo(for: shownTab).deep.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 64)
+                            .ignoresSafeArea(edges: .top)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                     // Home | My Health | My Fitness, on the three places themselves (DESIGN.md › Navigation bar).
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         AppNavBar(tab: shownTab, fitnessOn: fitnessOn, photo: Self.photo(for: shownTab), onPick: pickTab)
                     }
                     .toolbar(.hidden, for: .navigationBar)
                     .navigationDestination(for: Route.self) { route in
-                        // Every screen a place opens stands on that place's photograph, seen from inside (5 Dec).
+                        // Every screen a place opens stands on that place's photograph, seen from inside (5 Dec);
+                        // Mind on its own scene (DESIGN.md › Mind).
                         destination(for: route)
-                            .environment(\.photoTheme, Self.innerPhoto(for: shownTab))
+                            .environment(\.photoTheme, ground(for: route))
                     }
                 }
+                // The status bar on the top screen's ground: light on the photographs, dark on Mind's bright scene.
+                .preferredColorScheme(path.last.map { ground(for: $0).scheme } ?? .dark)
                 .environment(\.openCare, OpenCare { topic in openCare(.careTopic(topic)) })
+                .environment(\.openMagazine, OpenMagazine { index in path.append(.magazineStory(index)) })
                 .environment(\.openProfile, OpenProfile { if path.last != .profile { path.append(.profile) } })
                 .environment(\.openMind, OpenMind { if path.last != .mind { path.append(.mind) } })
                 .environment(\.userGender, gender)
@@ -177,6 +215,19 @@ struct ContentView: View {
                     onDemo: { signIn(.demo) }
                 )
                 .transition(.opacity)
+                // Signed out by the server, then signed in to a different account (Google, not Apple): its changes
+                // not sent yet would go with this iPhone's copy, so ask first. Closing it is Go back.
+                .confirmationDialog(
+                    "This is a different account",
+                    isPresented: Binding(get: { keptChanges != nil }, set: { if !$0 { keptChanges = nil } }),
+                    titleVisibility: .visible,
+                    presenting: keptChanges
+                ) { _ in
+                    Button("Remove them and sign in", role: .destructive) { open(nil, removingKept: true) }
+                    Button("Go back", role: .cancel) { Task { @MainActor in await SyncEngine.shared.cancelSignIn() } }
+                } message: { unsent in
+                    Text("\(unsent) \(unsent == 1 ? "change on this iPhone hasn\u{2019}t" : "changes on this iPhone haven\u{2019}t") been sent to your other account. Signing in to this one removes them. To keep them, go back and sign in the way you did before.")
+                }
             }
         }
         .overlay {
@@ -189,6 +240,8 @@ struct ContentView: View {
         .task {
             // Day stamps from before day keys, converted once, before anything reads them (see `Day`).
             DayMigration.run(in: modelContext)
+            // A date of birth saved as an instant by an older version, as the calendar date (see `Birthday`).
+            Birthday.convertStored()
             // Documents a closed app left half-read carry on (on this iPhone, offline too).
             DocumentProcessor.resumeUnfinished(in: modelContext)
             CareTakes.shared.attach(modelContext.container)
@@ -245,6 +298,14 @@ struct ContentView: View {
             refreshDaily()
             Task { @MainActor in await MedicationReminders.refreshAll(in: modelContext) }
         }
+        // Left open across midnight, or the clock or time zone changed: "today" is another day, so what's worked
+        // out per day is worked out again (medicine reminders listen for this themselves).
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            Task { @MainActor in
+                guard isSignedIn, onboarded, SyncEngine.shared.phase == .ready else { return }
+                refreshDaily()
+            }
+        }
         .onChange(of: introPlaying) { _, on in
             if on { CalmSound.shared.play() } else { CalmSound.shared.stop() }
         }
@@ -299,7 +360,10 @@ struct ContentView: View {
                 onOpenLegal: { path.append(.legal($0)) },
                 onSignOut: signOut,
                 onOpenNotifications: { path.append(.notificationSettings) },
-                onOpenHealthCard: { path.append(.healthCard) }
+                onOpenHealthCard: { path.append(.healthCard) },
+                // The Overall Health Profile, pushed over Profile (7 Dec), so back returns to Profile's settings.
+                onOpenHealthProfile: { path.append(.healthProfile) },
+                onOpenMagazine: { path.append(.magazine) }
             )
         case let .legal(document):
             LegalView(document: document)
@@ -365,6 +429,10 @@ struct ContentView: View {
             )
         case .healthProfile:
             HealthProfileView()
+        case .magazine:
+            MagazineView()
+        case let .magazineStory(index):
+            MagazineView(startAt: index)
         case .challenges:
             ChallengesHomeView(
                 onChoose: { path.append(.challengeChooser) },
@@ -453,6 +521,20 @@ struct ContentView: View {
                 tab: $documentsTab,
                 onHome: goHome,
                 onUpload: { path.append(.capture(kind)) },
+                onOpen: { path.append(.document($0.persistentModelID)) },
+                onRead: { path.append(.labRead) },
+                onVial: { path.append(.prescriptionVial) }
+            )
+        case .labRead:
+            LabReadView(
+                onHome: goHome,
+                onUpload: { path.append(.capture(.labReport)) },
+                onOpen: { path.append(.document($0.persistentModelID)) }
+            )
+        case .prescriptionVial:
+            PrescriptionVialView(
+                onHome: goHome,
+                onUpload: { path.append(.capture(.prescription)) },
                 onOpen: { path.append(.document($0.persistentModelID)) }
             )
         case let .capture(kind):
@@ -535,6 +617,16 @@ struct ContentView: View {
         }
     }
 
+    /// The ground a pushed screen stands on: Mind on the Bloom scene, the screens it opens on the same scene held
+    /// still, every other screen on its place's photograph from inside.
+    private func ground(for route: Route) -> PhotoTheme {
+        if route == .mind { return .mind }
+        if let index = path.lastIndex(of: route), index > 0, path[index - 1] == .mind {
+            return PhotoTheme.mind.heldStill()
+        }
+        return Self.innerPhoto(for: shownTab)
+    }
+
     /// The navbar: to one of the three places, at its top.
     private func pickTab(_ next: AppTab) {
         // The screens cross-fade on one even ease; the bar runs its own spring (AppNavBar).
@@ -564,7 +656,21 @@ struct ContentView: View {
 
     /// Pops back to the Personal Challenges list.
     private func popToChallenges() {
-        while let last = path.last, last != .challenges { path.removeLast() }
+        // With Personal Challenges underneath: back to it. Opened from somewhere else (Today at a glance, a Home
+        // card), only the challenge's own screens go, so back still lands where it was opened from. It used to
+        // empty the whole path looking for a `.challenges` that wasn't there, and back fell out to Home (18 Dec).
+        if path.contains(.challenges) {
+            while let last = path.last, last != .challenges { path.removeLast() }
+        } else {
+            while let last = path.last, Self.isChallengeScreen(last) { path.removeLast() }
+        }
+    }
+
+    private static func isChallengeScreen(_ route: Route) -> Bool {
+        switch route {
+        case .challengeChooser, .challengeSetup, .challengeStatus, .challengeLogger, .questMap, .challengeRewards, .challengeResult: true
+        default: false
+        }
     }
 
     /// Running challenges open on the logger. Ended ones show their result first,
@@ -653,12 +759,15 @@ struct ContentView: View {
         MensCache.refresh(in: modelContext)
         MindCache.refresh(in: modelContext)
         FitnessCache.refresh(in: modelContext)
+        DoseCache.refresh(in: modelContext)
         FitnessChallenges.run(in: modelContext)
         ChallengeReminders.refreshAll(in: modelContext)
         NotificationPrefs.scheduleCycle()
         NotificationPrefs.scheduleMens()
         ScoreHistory.update(in: modelContext)
         CheckEngine.run(in: modelContext)
+        // This week's health magazine, fetched ahead so Profile's magazine opens on a finished issue.
+        Task { await MagazineIssue.refresh() }
     }
     /// The profile name, trimmed; "there" ("Good evening, there") when it's empty.
     private var displayName: String {
@@ -676,6 +785,21 @@ struct ContentView: View {
         #endif
     }
 
+    /// Development: `-openScreen medications|mind|addMedication` at launch opens that screen once signed in (with
+    /// `-signInToDemo`, straight from launch), for checking a screen without tapping to it. Debug builds only.
+    private func openLaunchScreen() {
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let at = arguments.firstIndex(of: "-openScreen"), at + 1 < arguments.count else { return }
+        switch arguments[at + 1] {
+        case "medications": inHealth(.medications)
+        case "addMedication": inHealth(.medications, .addMedication)
+        case "mind": inHealth(.mind)
+        default: break
+        }
+        #endif
+    }
+
     /// Signs in with Apple, Google or (debug builds) the demo account, then loads the account and opens the app.
     private func signIn(_ method: SyncEngine.SignInMethod) {
         open { try await SyncEngine.shared.signIn(method) }
@@ -683,7 +807,8 @@ struct ContentView: View {
 
     /// Runs `signIn` (nil: the session saved on this iPhone), then loads and opens the app. Closing Apple's or
     /// Google's sheet does nothing; anything else is a toast with Try again.
-    private func open(_ signIn: (() async throws -> Void)?) {
+    /// `removingKept`: the person said yes to removing this iPhone's unsent changes for another account (`keptChanges`).
+    private func open(_ signIn: (() async throws -> Void)?, removingKept: Bool = false) {
         Task { @MainActor in
             // However the saved session's opening ends (in, refused, or no connection), the buttons come back.
             defer {
@@ -691,7 +816,7 @@ struct ContentView: View {
             }
             do {
                 if let signIn { try await signIn() }
-                try await signInNow()
+                try await signInNow(removingKept: removingKept)
             } catch is CancellationError {
             } catch {
                 // The sign-in failed, or the backend couldn't be reached or refused. Try again signs in again
@@ -712,13 +837,19 @@ struct ContentView: View {
 
     /// Starts sync and opens the app; throws what went wrong. An account this iPhone already has opens at once
     /// from its copy, even offline. A session the server no longer accepts leaves the sign-in screen up.
-    private func signInNow() async throws {
+    private func signInNow(removingKept: Bool = false) async throws {
+        // A different account than the copy kept here, which has changes not sent: opening it would remove them.
+        if !removingKept, case let .wouldRemove(unsent) = SyncEngine.shared.keptCopy {
+            keptChanges = unsent
+            return
+        }
         await SyncEngine.shared.start(in: modelContext)
         if case let .failed(message) = SyncEngine.shared.phase { throw SignInFailure(message: message) }
         guard SyncEngine.shared.phase == .ready else { return }
         refreshDaily()
         withAnimation(.easeInOut(duration: 0.45)) { isSignedIn = true }
         openPushRoute()
+        openLaunchScreen()
         // The next few days of medicine reminders (topped up again on every return to the app).
         await MedicationReminders.refreshAll(in: modelContext)
         await PushNotifications.shared.register()

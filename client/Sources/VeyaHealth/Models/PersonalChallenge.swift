@@ -230,6 +230,8 @@ struct ChallengeReward: Identifiable, Hashable {
 final class PersonalChallenge {
     /// Its id on the server and on every other device (see SyncEngine).
     var syncID: String = UUID().uuidString
+    /// A newer app's fields from the last pull, kept to send back (SyncRecords › SyncUnknown).
+    var syncUnknown: String = ""
     var reminderID: UUID
     var kindID: String
     var customTitle: String
@@ -256,12 +258,13 @@ final class PersonalChallenge {
     var abandoned: Bool
     @Relationship(deleteRule: .cascade, inverse: \ChallengeLog.challenge) var logs: [ChallengeLog] = []
 
-    init(draft: ChallengeDraft, startDate: Date = .now) {
+    /// Starts on the day `startDate` (a key), today by default.
+    init(draft: ChallengeDraft, startDate: Date = Day.today) {
         self.reminderID = UUID()
         self.kindID = draft.kind.rawValue
         self.customTitle = draft.customTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         self.goalDays = draft.goalDays ?? 31
-        self.startDate = Day.key(for: startDate)
+        self.startDate = Day.key(fromKey: startDate)
         self.createdAt = .now
         self.baseline = draft.baseline
         self.target = draft.target
@@ -292,9 +295,9 @@ final class PersonalChallenge {
     /// Last day of the challenge window, as a key. Show it with `Day.local(_:)`.
     var endDate: Date { Day.adding(goalDays - 1, to: startDate) }
 
-    /// `date` is an instant or a day key.
+    /// The log of the day `date` (a key: `Day.today`, or `Day.key(of:)` for an instant).
     func log(on date: Date) -> ChallengeLog? {
-        let day = Day.key(for: date)
+        let day = Day.key(fromKey: date)
         return logs.first { $0.date == day }
     }
 
@@ -340,7 +343,7 @@ final class PersonalChallenge {
     var streak: Int {
         let run = currentRun
         guard run.days > 0 else { return 0 }
-        if let bonusRunStart, let start = run.start, Day.key(for: bonusRunStart) == start {
+        if let bonusRunStart, let start = run.start, Day.key(fromKey: bonusRunStart) == start {
             return run.days + streakBonus
         }
         return run.days
@@ -380,6 +383,13 @@ final class PersonalChallenge {
         if missedDays.count + (slippedToday ? 1 : 0) > slack { return .failed }
         if today > endDate { return .failed }
         return .active
+    }
+
+    /// Whether logging a slip today would end the challenge: no day to spare and no power-up to restore it.
+    /// The log sheet asks twice before it does (18 Dec).
+    var slipEndsIt: Bool {
+        let slack = (goalDays - effectiveGoal) + bonusDays
+        return rescue == nil && missedDays.count + 1 > slack
     }
 
     var finishedDate: Date {
@@ -432,8 +442,8 @@ final class PersonalChallenge {
 
     // MARK: Changes
 
-    /// Logs `date`'s day (an instant or a key). Never later than tomorrow by the real clock (`Day.clamped`).
-    func record(kept: Bool, on date: Date = Day.now, in context: ModelContext) {
+    /// Logs the day `date` (a key, today by default). Never later than tomorrow by the real clock (`Day.clamped`).
+    func record(kept: Bool, on date: Date = Day.today, in context: ModelContext) {
         let day = Day.clamped(date)
         if let existing = log(on: day) {
             existing.kept = kept
@@ -452,7 +462,7 @@ final class PersonalChallenge {
             let run = currentRun
             // Tonic days ride on the current run; a new run starts the bonus over.
             bonusDays += days
-            if let start = run.start, let bonusRunStart, Day.key(for: bonusRunStart) == start {
+            if let start = run.start, let bonusRunStart, Day.key(fromKey: bonusRunStart) == start {
                 streakBonus += days
             } else {
                 streakBonus = days
@@ -483,14 +493,17 @@ final class PersonalChallenge {
 final class ChallengeLog {
     /// Its id on the server and on every other device (see SyncEngine).
     var syncID: String = UUID().uuidString
+    /// A newer app's fields from the last pull, kept to send back (SyncRecords › SyncUnknown).
+    var syncUnknown: String = ""
     var date: Date
     var kept: Bool
     /// Kept thanks to a Protect power-up.
     var restored: Bool
     var challenge: PersonalChallenge?
 
+    /// `date` is a day key.
     init(date: Date, kept: Bool, restored: Bool = false) {
-        self.date = Day.key(for: date)
+        self.date = Day.key(fromKey: date)
         self.kept = kept
         self.restored = restored
     }
@@ -545,14 +558,23 @@ struct ChallengeDraft {
 enum ChallengeReminders {
     static func identifier(for challenge: PersonalChallenge) -> String { "challenge.\(challenge.reminderID)" }
 
-    /// Within this many days of the end, reminders are one per remaining day (so none come
-    /// after the last day, even if the app isn't opened); before that, one repeating reminder
-    /// that `refreshAll` swaps over on a later launch.
-    static let datedDays = 14
+    /// Reminders are one per day, for the next `datedDays` days or up to the last day when that's sooner, and
+    /// topped up whenever the app opens (`refreshAll`). Never a repeating one: it would keep coming after the
+    /// challenge ended, for as long as the app wasn't opened again.
+    static let datedDays = 7
+    /// All challenges together take at most this many of iOS's 64 pending notifications, so medicine reminders
+    /// (`MedicationReminders.budget`) keep most of them: with many running, each is reminded fewer days ahead.
+    static let sharedPlaces = 14
+
+    /// How many days ahead each challenge is reminded with `active` challenges reminding: at least tomorrow's.
+    static func days(active: Int) -> Int { max(1, min(datedDays, sharedPlaces / max(active, 1))) }
+    /// Every identifier a challenge's reminders have had: its dated ones (up to 14 in earlier versions) and the
+    /// repeating one earlier versions used.
+    private static let clearedDays = 14
 
     private static func identifiers(for challenge: PersonalChallenge) -> [String] {
         let base = identifier(for: challenge)
-        return [base] + (0..<datedDays).map { "\(base).\($0)" }
+        return [base] + (0..<clearedDays).map { "\(base).\($0)" }
     }
 
     static func schedule(_ challenge: PersonalChallenge) {
@@ -566,26 +588,14 @@ enum ChallengeReminders {
         let hour = challenge.reminderMinute / 60
         let minute = challenge.reminderMinute % 60
         let left = Day.distance(from: Day.today, to: challenge.endDate)
-        if left < datedDays {
-            for offset in 0...max(left, 0) {
-                var parts = Day.components(Day.adding(offset, to: Day.today))
-                parts.hour = hour
-                parts.minute = minute
-                let request = UNNotificationRequest(identifier: "\(identifier(for: challenge)).\(offset)", content: content,
-                                                    trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false))
-                center.add(request, withCompletionHandler: nil)
-            }
-            return
+        let all = (try? challenge.modelContext?.fetch(FetchDescriptor<PersonalChallenge>())) ?? []
+        let active = all.filter { $0.reminderMinute >= 0 && $0.outcome == .active }.count
+        for offset in 0...min(max(left, 0), days(active: active) - 1) {
+            let parts = Day.trigger(Day.time(hour * 60 + minute, on: Day.adding(offset, to: Day.today)))
+            let request = UNNotificationRequest(identifier: "\(identifier(for: challenge)).\(offset)", content: content,
+                                                trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false))
+            center.add(request, withCompletionHandler: nil)
         }
-        var parts = DateComponents()
-        parts.hour = hour
-        parts.minute = minute
-        let request = UNNotificationRequest(
-            identifier: identifier(for: challenge),
-            content: content,
-            trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: true)
-        )
-        center.add(request, withCompletionHandler: nil)
     }
 
     static func cancel(_ challenge: PersonalChallenge) {
@@ -618,19 +628,13 @@ struct PresetChallenge: Identifiable, Hashable {
     static var women: [PresetChallenge] {
         let person = UserProfile.current
         guard person.womensHealthEnabled else { return [] }
+        // No challenge to take a vitamin or supplement (7 Dec): Veya never suggests starting one. A medicine
+        // someone already takes gets its reminders in Medicines.
         var out: [PresetChallenge] = []
-        switch person.stage ?? .periods {
-        case .pregnant:
-            out.append(PresetChallenge(title: "Prenatal Vitamin Daily", reason: "Folic acid and iron matter every day in pregnancy", symbol: "pills.fill", days: 30))
-        case .trying:
-            out.append(PresetChallenge(title: "Folic Acid Daily", reason: "Recommended while trying to conceive", symbol: "pills.fill", days: 30))
-        default:
-            break
-        }
         out += [
             PresetChallenge(title: "Iron-Rich Week", reason: "An iron-rich food every day, with vitamin C to help it absorb", symbol: "leaf.fill", days: 7),
             PresetChallenge(title: "Pelvic Floor 30", reason: "Three short sets a day for 30 days", symbol: "figure.core.training", days: 30),
-            PresetChallenge(title: "Calcium Every Day", reason: "Dairy, tofu, greens or a supplement, for strong bones", symbol: "takeoutbag.and.cup.and.straw.fill", days: 30),
+            PresetChallenge(title: "Calcium Every Day", reason: "Milk, curd, ragi, tofu or greens, for strong bones", symbol: "takeoutbag.and.cup.and.straw.fill", days: 30),
         ]
         if person.stage?.tracksCycle ?? true {
             out.append(PresetChallenge(title: "Cycle Logging Streak", reason: "Log your period and body every day: better predictions", symbol: "circle.dashed", days: 30))

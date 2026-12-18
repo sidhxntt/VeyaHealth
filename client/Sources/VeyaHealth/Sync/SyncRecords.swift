@@ -78,6 +78,37 @@ struct Payload {
     func parent(_ key: String) -> String? { raw[key] as? String }
 }
 
+/// Fields a newer app put in a record that this version doesn't know. The server keeps the newest whole record, so
+/// a payload rebuilt from only the fields this version writes would drop them for every device the next time this
+/// one edits it. They're kept on the model (`syncUnknown`, as JSON text in the store) when a record is pulled, and
+/// merged back under this version's own fields when it's pushed: its own fields always win, and a key it writes
+/// itself is never kept. Each pull replaces what was kept, so a field the newer app removed goes too.
+enum SyncUnknown {
+    /// The fields of `raw` that aren't in `own`, as JSON text ("" when there are none).
+    static func text(_ raw: JSON, own: JSON) -> String {
+        let unknown = raw.filter { own[$0.key] == nil }
+        guard !unknown.isEmpty, JSONSerialization.isValidJSONObject(unknown),
+              let data = try? JSONSerialization.data(withJSONObject: unknown, options: [.sortedKeys]) else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    static func fields(_ text: String) -> JSON {
+        guard !text.isEmpty else { return [:] }
+        return (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? JSON ?? [:]
+    }
+
+    /// `own` with the kept fields underneath it.
+    static func merge(_ own: JSON, _ text: String) -> JSON {
+        guard !text.isEmpty else { return own }
+        return own.merging(fields(text)) { mine, _ in mine }
+    }
+
+    /// Whether any kept field is one `own` now writes itself (this version learned it in an update).
+    static func learned(_ text: String, own: JSON) -> Bool {
+        !text.isEmpty && fields(text).keys.contains { own[$0] != nil }
+    }
+}
+
 /// Every SwiftData item as (kind, id, payload), and back. Reading (`all`, `payload`, `fingerprint`) works in any
 /// context, so the launch check can run off the main thread (SyncScanner); writing is the main context's.
 enum SyncRecords {
@@ -92,25 +123,41 @@ enum SyncRecords {
     /// Everything stored on this device, keyed "kind/id".
     static func all(in context: ModelContext) -> [String: Item] {
         var out: [String: Item] = [:]
-        func put(_ kind: SyncKind, _ id: String, _ payload: JSON) { out["\(kind.rawValue)/\(id)"] = Item(kind: kind, id: id, payload: payload) }
-        for item in fetch(SymptomNote.self, in: context) { put(.symptomNote, item.syncID, payload(item)) }
-        for item in fetch(MedicalDocument.self, in: context) { put(.medicalDocument, item.syncID, payload(item)) }
-        for item in fetch(Medication.self, in: context) { put(.medication, item.syncID, payload(item)) }
-        for item in fetch(DoseLog.self, in: context) { put(.doseLog, item.syncID, payload(item)) }
-        for item in fetch(PersonalGoal.self, in: context) { put(.personalGoal, item.syncID, payload(item)) }
-        for item in fetch(GoalLog.self, in: context) { put(.goalLog, item.syncID, payload(item)) }
-        for item in fetch(PersonalChallenge.self, in: context) { put(.personalChallenge, item.syncID, payload(item)) }
-        for item in fetch(ChallengeLog.self, in: context) { put(.challengeLog, item.syncID, payload(item)) }
-        for item in fetch(WorkoutPlan.self, in: context) { put(.workoutPlan, item.syncID, payload(item)) }
-        for item in fetch(WorkoutLog.self, in: context) { put(.workoutLog, item.syncID, payload(item)) }
-        for item in fetch(ScoreSnapshot.self, in: context) { put(.scoreSnapshot, item.syncID, payload(item)) }
-        for item in fetch(CycleEntry.self, in: context) { put(.cycleEntry, item.syncID, payload(item)) }
-        for item in fetch(MensLog.self, in: context) { put(.mensLog, item.syncID, payload(item)) }
-        for item in fetch(MindLog.self, in: context) { put(.mindLog, item.syncID, payload(item)) }
-        for item in fetch(FoodEntry.self, in: context) { put(.foodEntry, item.syncID, payload(item)) }
-        for item in fetch(WeightEntry.self, in: context) { put(.weightEntry, item.syncID, payload(item)) }
-        for item in fetch(FoodRecipe.self, in: context) { put(.foodRecipe, item.syncID, payload(item)) }
+        each(in: context) { kind, m, own in
+            out["\(kind.rawValue)/\(m.syncID)"] = Item(kind: kind, id: m.syncID, payload: SyncUnknown.merge(own, m.syncUnknown))
+        }
         return out
+    }
+
+    /// "kind/id" of the records holding kept fields that this version now writes itself: it learned them in an
+    /// update, so they're taken in (`adoptLearned`) before the new property's default could go up over them.
+    static func learned(in context: ModelContext) -> [String] {
+        var out: [String] = []
+        each(in: context) { kind, m, own in
+            if SyncUnknown.learned(m.syncUnknown, own: own) { out.append("\(kind.rawValue)/\(m.syncID)") }
+        }
+        return out
+    }
+
+    /// Each synced model stored here, with its kind and the fields this version writes itself.
+    private static func each(in context: ModelContext, _ body: (SyncKind, any SyncIdentified, JSON) -> Void) {
+        for item in fetch(SymptomNote.self, in: context) { body(.symptomNote, item, payload(item)) }
+        for item in fetch(MedicalDocument.self, in: context) { body(.medicalDocument, item, payload(item)) }
+        for item in fetch(Medication.self, in: context) { body(.medication, item, payload(item)) }
+        for item in fetch(DoseLog.self, in: context) { body(.doseLog, item, payload(item)) }
+        for item in fetch(PersonalGoal.self, in: context) { body(.personalGoal, item, payload(item)) }
+        for item in fetch(GoalLog.self, in: context) { body(.goalLog, item, payload(item)) }
+        for item in fetch(PersonalChallenge.self, in: context) { body(.personalChallenge, item, payload(item)) }
+        for item in fetch(ChallengeLog.self, in: context) { body(.challengeLog, item, payload(item)) }
+        for item in fetch(WorkoutPlan.self, in: context) { body(.workoutPlan, item, payload(item)) }
+        for item in fetch(WorkoutLog.self, in: context) { body(.workoutLog, item, payload(item)) }
+        for item in fetch(ScoreSnapshot.self, in: context) { body(.scoreSnapshot, item, payload(item)) }
+        for item in fetch(CycleEntry.self, in: context) { body(.cycleEntry, item, payload(item)) }
+        for item in fetch(MensLog.self, in: context) { body(.mensLog, item, payload(item)) }
+        for item in fetch(MindLog.self, in: context) { body(.mindLog, item, payload(item)) }
+        for item in fetch(FoodEntry.self, in: context) { body(.foodEntry, item, payload(item)) }
+        for item in fetch(WeightEntry.self, in: context) { body(.weightEntry, item, payload(item)) }
+        for item in fetch(FoodRecipe.self, in: context) { body(.foodRecipe, item, payload(item)) }
     }
 
     static func payload(_ m: SymptomNote) -> JSON {
@@ -210,25 +257,27 @@ enum SyncRecords {
 
     /// One model as (kind, id, payload); nil for anything that doesn't sync.
     static func item(for model: any PersistentModel) -> Item? {
-        func make(_ kind: SyncKind, _ id: String, _ payload: JSON) -> Item { Item(kind: kind, id: id, payload: payload) }
+        func make(_ kind: SyncKind, _ m: some SyncIdentified, _ own: JSON) -> Item {
+            Item(kind: kind, id: m.syncID, payload: SyncUnknown.merge(own, m.syncUnknown))
+        }
         switch model {
-        case let m as SymptomNote: return make(.symptomNote, m.syncID, payload(m))
-        case let m as MedicalDocument: return make(.medicalDocument, m.syncID, payload(m))
-        case let m as Medication: return make(.medication, m.syncID, payload(m))
-        case let m as DoseLog: return make(.doseLog, m.syncID, payload(m))
-        case let m as PersonalGoal: return make(.personalGoal, m.syncID, payload(m))
-        case let m as GoalLog: return make(.goalLog, m.syncID, payload(m))
-        case let m as PersonalChallenge: return make(.personalChallenge, m.syncID, payload(m))
-        case let m as ChallengeLog: return make(.challengeLog, m.syncID, payload(m))
-        case let m as WorkoutPlan: return make(.workoutPlan, m.syncID, payload(m))
-        case let m as WorkoutLog: return make(.workoutLog, m.syncID, payload(m))
-        case let m as ScoreSnapshot: return make(.scoreSnapshot, m.syncID, payload(m))
-        case let m as CycleEntry: return make(.cycleEntry, m.syncID, payload(m))
-        case let m as MensLog: return make(.mensLog, m.syncID, payload(m))
-        case let m as MindLog: return make(.mindLog, m.syncID, payload(m))
-        case let m as FoodEntry: return make(.foodEntry, m.syncID, payload(m))
-        case let m as WeightEntry: return make(.weightEntry, m.syncID, payload(m))
-        case let m as FoodRecipe: return make(.foodRecipe, m.syncID, payload(m))
+        case let m as SymptomNote: return make(.symptomNote, m, payload(m))
+        case let m as MedicalDocument: return make(.medicalDocument, m, payload(m))
+        case let m as Medication: return make(.medication, m, payload(m))
+        case let m as DoseLog: return make(.doseLog, m, payload(m))
+        case let m as PersonalGoal: return make(.personalGoal, m, payload(m))
+        case let m as GoalLog: return make(.goalLog, m, payload(m))
+        case let m as PersonalChallenge: return make(.personalChallenge, m, payload(m))
+        case let m as ChallengeLog: return make(.challengeLog, m, payload(m))
+        case let m as WorkoutPlan: return make(.workoutPlan, m, payload(m))
+        case let m as WorkoutLog: return make(.workoutLog, m, payload(m))
+        case let m as ScoreSnapshot: return make(.scoreSnapshot, m, payload(m))
+        case let m as CycleEntry: return make(.cycleEntry, m, payload(m))
+        case let m as MensLog: return make(.mensLog, m, payload(m))
+        case let m as MindLog: return make(.mindLog, m, payload(m))
+        case let m as FoodEntry: return make(.foodEntry, m, payload(m))
+        case let m as WeightEntry: return make(.weightEntry, m, payload(m))
+        case let m as FoodRecipe: return make(.foodRecipe, m, payload(m))
         default: return nil
         }
     }
@@ -246,7 +295,12 @@ enum SyncRecords {
 
     /// The record stored here as "kind/id", read fresh (nil when it isn't here).
     static func item(_ kind: SyncKind, _ id: String, in context: ModelContext) -> Item? {
-        let model: (any PersistentModel)? = switch kind {
+        model(kind, id, in: context).flatMap(item(for:))
+    }
+
+    /// The model stored here as "kind/id".
+    private static func model(_ kind: SyncKind, _ id: String, in context: ModelContext) -> (any PersistentModel)? {
+        switch kind {
         case .symptomNote: find(SymptomNote.self, id, in: context)
         case .medicalDocument: find(MedicalDocument.self, id, in: context)
         case .medication: find(Medication.self, id, in: context)
@@ -266,7 +320,6 @@ enum SyncRecords {
         case .foodRecipe: find(FoodRecipe.self, id, in: context)
         case .profile, .setting: nil
         }
-        return model.flatMap(item(for:))
     }
 
     // MARK: In
@@ -293,7 +346,7 @@ enum SyncRecords {
             m.createdAt = p.date("createdAt", m.createdAt)
             m.careResponse = p.optionalString("careResponse", m.careResponse)
             m.temperature = p.optionalDouble("temperature", m.temperature)
-            return payload(m)
+            return keep(m, payload(m), from: p)
         case .medicalDocument:
             let m = find(MedicalDocument.self, id, in: context) ?? insert(MedicalDocument(kind: .labReport, source: .scan, pageCount: 0), id, context)
             m.fileID = UUID(uuidString: p.string("fileID", "")) ?? m.fileID
@@ -310,9 +363,9 @@ enum SyncRecords {
             m.resultsJSON = p.string("resultsJSON", m.resultsJSON)
             m.itemsJSON = p.string("itemsJSON", m.itemsJSON)
             m.applySyncFields(p.raw)
-            return payload(m)
+            return keep(m, payload(m), from: p)
         case .medication:
-            let m = find(Medication.self, id, in: context) ?? insert(Medication(draft: MedicationDraft()), id, context)
+            let m = find(Medication.self, id, in: context) ?? insert(Medication(draft: MedicationDraft(), startDate: Day.today), id, context)
             m.reminderID = UUID(uuidString: p.string("reminderID", "")) ?? m.reminderID
             m.name = p.string("name", m.name)
             m.formID = p.string("formID", m.formID)
@@ -327,7 +380,7 @@ enum SyncRecords {
             m.startDate = p.date("startDate", m.startDate)
             m.createdAt = p.date("createdAt", m.createdAt)
             m.applySyncExtras(p)
-            return payload(m)
+            return keep(m, payload(m), from: p)
         case .doseLog:
             let m = find(DoseLog.self, id, in: context) ?? insert(DoseLog(day: .now, minute: 0, takenAt: nil, skipped: false), id, context)
             m.day = p.date("day", m.day)
@@ -336,7 +389,7 @@ enum SyncRecords {
             m.skipped = p.bool("skipped", m.skipped)
             m.medication = p.parent("medication").flatMap { find(Medication.self, $0, in: context) }
             m.applySyncExtras(p)
-            return payload(m)
+            return keep(m, payload(m), from: p)
         case .personalGoal:
             let m = find(PersonalGoal.self, id, in: context) ?? insert(PersonalGoal(area: .sleep, kind: .goal, text: "", isFromCare: false), id, context)
             m.areaID = p.string("areaID", m.areaID)
@@ -345,14 +398,14 @@ enum SyncRecords {
             m.createdAt = p.date("createdAt", m.createdAt)
             m.isFromCare = p.bool("isFromCare", m.isFromCare)
             m.reason = p.string("reason", m.reason)
-            return payload(m)
+            return keep(m, payload(m), from: p)
         case .goalLog:
             let m = find(GoalLog.self, id, in: context) ?? insert(GoalLog(day: .now, value: 0), id, context)
             m.day = p.date("day", m.day)
             m.value = p.double("value", m.value)
             m.loggedAt = p.date("loggedAt", m.loggedAt)
             m.goal = p.parent("goal").flatMap { find(PersonalGoal.self, $0, in: context) }
-            return payload(m)
+            return keep(m, payload(m), from: p)
         case .personalChallenge:
             let m = find(PersonalChallenge.self, id, in: context) ?? insert(PersonalChallenge(draft: ChallengeDraft(kind: .custom)), id, context)
             m.reminderID = UUID(uuidString: p.string("reminderID", "")) ?? m.reminderID
@@ -373,21 +426,21 @@ enum SyncRecords {
             m.usedRewardIDs = p.strings("usedRewardIDs", m.usedRewardIDs)
             m.resultSeen = p.bool("resultSeen", m.resultSeen)
             m.abandoned = p.bool("abandoned", m.abandoned)
-            return payload(m)
+            return keep(m, payload(m), from: p)
         case .challengeLog:
             let m = find(ChallengeLog.self, id, in: context) ?? insert(ChallengeLog(date: .now, kept: false), id, context)
             m.date = p.date("date", m.date)
             m.kept = p.bool("kept", m.kept)
             m.restored = p.bool("restored", m.restored)
             m.challenge = p.parent("challenge").flatMap { find(PersonalChallenge.self, $0, in: context) }
-            return payload(m)
+            return keep(m, payload(m), from: p)
         case .workoutPlan:
             let m = find(WorkoutPlan.self, id, in: context) ?? insert(WorkoutPlan(answers: WorkoutAnswers(), content: PlanContent()), id, context)
             m.createdAt = p.date("createdAt", m.createdAt)
             m.startDate = p.date("startDate", m.startDate)
             m.answersJSON = p.string("answersJSON", m.answersJSON)
             m.contentJSON = p.string("contentJSON", m.contentJSON)
-            return payload(m)
+            return keep(m, payload(m), from: p)
         case .workoutLog:
             let m = find(WorkoutLog.self, id, in: context) ?? insert(WorkoutLog(day: .now, sessionID: ""), id, context)
             m.day = p.date("day", m.day)
@@ -395,7 +448,7 @@ enum SyncRecords {
             m.ticked = p.strings("ticked", m.ticked)
             m.done = p.bool("done", m.done)
             m.plan = p.parent("plan").flatMap { find(WorkoutPlan.self, $0, in: context) }
-            return payload(m)
+            return keep(m, payload(m), from: p)
         case .scoreSnapshot:
             let m = find(ScoreSnapshot.self, id, in: context) ?? insert(ScoreSnapshot(day: .now), id, context)
             m.day = p.date("day", m.day)
@@ -407,21 +460,21 @@ enum SyncRecords {
             m.labs = p.double("labs", m.labs)
             m.prescriptions = p.double("prescriptions", m.prescriptions)
             m.symptoms = p.double("symptoms", m.symptoms)
-            return payload(m)
+            return keep(m, payload(m), from: p)
         case .cycleEntry:
             let m = find(CycleEntry.self, id, in: context) ?? insert(CycleEntry(day: .now, flow: .dry, symptoms: []), id, context)
             m.day = p.date("day", m.day)
             m.flowRaw = p.string("flowRaw", m.flowRaw)
             m.symptomsRaw = p.strings("symptomsRaw", m.symptomsRaw)
             m.note = p.string("note", m.note)
-            return payload(m)
+            return keep(m, payload(m), from: p)
         case .mensLog:
             let m = find(MensLog.self, id, in: context) ?? insert(MensLog(kind: .bloodPressure, values: []), id, context)
             m.day = p.date("day", m.day)
             m.kindRaw = p.string("kindRaw", m.kindRaw)
             m.values = p.doubles("values", m.values)
             m.note = p.string("note", m.note)
-            return payload(m)
+            return keep(m, payload(m), from: p)
         case .mindLog:
             let m = find(MindLog.self, id, in: context) ?? insert(MindLog(kind: .mood), id, context)
             m.day = p.date("day", m.day)
@@ -429,7 +482,7 @@ enum SyncRecords {
             m.values = p.doubles("values", m.values)
             m.tags = p.strings("tags", m.tags)
             m.note = p.string("note", m.note)
-            return payload(m)
+            return keep(m, payload(m), from: p)
         case .foodEntry:
             let m = find(FoodEntry.self, id, in: context) ?? insert(FoodEntry(day: .now, meal: .snacks, name: "", nutrients: .zero, source: .quick), id, context)
             m.day = p.date("day", m.day)
@@ -448,7 +501,7 @@ enum SyncRecords {
             m.satFat = p.double("satFat", m.satFat)
             m.sourceRaw = p.string("sourceRaw", m.sourceRaw)
             m.loggedAt = p.date("loggedAt", m.loggedAt)
-            return payload(m)
+            return keep(m, payload(m), from: p)
         case .weightEntry:
             let m = find(WeightEntry.self, id, in: context) ?? insert(WeightEntry(day: .now, kg: 0), id, context)
             m.day = p.date("day", m.day)
@@ -457,7 +510,7 @@ enum SyncRecords {
             m.waistCm = p.optionalDouble("waistCm", m.waistCm)
             m.sourceRaw = p.string("sourceRaw", m.sourceRaw)
             m.externalID = p.string("externalID", m.externalID)
-            return payload(m)
+            return keep(m, payload(m), from: p)
         case .foodRecipe:
             let m = find(FoodRecipe.self, id, in: context) ?? insert(FoodRecipe(name: "", ingredients: [], cookedGrams: 0, servings: 1), id, context)
             m.name = p.string("name", m.name)
@@ -465,10 +518,28 @@ enum SyncRecords {
             m.cookedGrams = p.double("cookedGrams", m.cookedGrams)
             m.servings = p.int("servings", m.servings)
             m.createdAt = p.date("createdAt", m.createdAt)
-            return payload(m)
+            return keep(m, payload(m), from: p)
         case .profile, .setting:
             return nil
         }
+    }
+
+    /// Notes the fields of a pulled payload this version doesn't write (`own`), replacing what was kept before, and
+    /// returns the payload as this device now sends it.
+    @MainActor
+    private static func keep(_ m: some SyncIdentified, _ own: JSON, from p: Payload) -> JSON {
+        let unknown = SyncUnknown.text(p.raw, own: own)
+        if m.syncUnknown != unknown { m.syncUnknown = unknown }
+        return SyncUnknown.merge(own, m.syncUnknown)
+    }
+
+    /// After an update that taught this version a field it used to keep for a newer app: takes the kept value into
+    /// the model (it wins over the new property's default), so the next push doesn't send the default over it.
+    @MainActor
+    static func adoptLearned(_ kind: SyncKind, _ id: String, in context: ModelContext) {
+        guard let model = model(kind, id, in: context), let m = model as? any SyncIdentified,
+              let item = item(for: model) else { return }
+        apply(kind: kind, id: id, payload: item.payload.merging(SyncUnknown.fields(m.syncUnknown)) { $1 }, in: context)
     }
 
     /// Removes every synced item (signing out, or a first pull into a fresh account).
@@ -547,6 +618,8 @@ enum SyncRecords {
 /// A model with a `syncID`, and a predicate to look one up by it.
 protocol SyncIdentified: AnyObject {
     var syncID: String { get set }
+    /// The fields of the last pulled payload this version doesn't write, as JSON text ("" for none): see `SyncUnknown`.
+    var syncUnknown: String { get set }
     static func matching(_ id: String) -> Predicate<Self>
 }
 

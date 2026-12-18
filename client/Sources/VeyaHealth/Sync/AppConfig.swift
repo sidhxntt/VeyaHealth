@@ -21,6 +21,8 @@ final class AppConfig {
         var care = true
         /// Reading documents on the server when this iPhone can't (`SyncEngine.readOnServer`).
         var documentReading = true
+        /// The weekly health magazine (Profile's magazine icon).
+        var magazine = true
 
         /// The reply's fields; anything missing or of the wrong type counts as on, or as no minimum. Pure, for
         /// the tests.
@@ -32,7 +34,8 @@ final class AppConfig {
                 minimumVersion: minimum?.isEmpty == false ? minimum : nil,
                 appStoreURL: store?.isEmpty == false ? store : nil,
                 care: features["care"] as? Bool ?? true,
-                documentReading: features["document_reading"] as? Bool ?? true
+                documentReading: features["document_reading"] as? Bool ?? true,
+                magazine: features["magazine"] as? Bool ?? true
             )
         }
     }
@@ -40,6 +43,9 @@ final class AppConfig {
     private(set) var snapshot: Snapshot
     /// "Check again" on the update screen is asking the server.
     private(set) var checking = false
+    /// "Use it without syncing" on the update screen, for this launch only: the app opens on what this iPhone holds
+    /// (medicines, reminders, records), and nothing syncs until it's updated (`SyncEngine` checks `updateRequired`).
+    var usingWithoutSync = false
     /// When the server last answered.
     @ObservationIgnored private var loadedAt: Date?
 
@@ -62,6 +68,7 @@ final class AppConfig {
     var appStoreURL: URL? { snapshot.appStoreURL.flatMap(URL.init(string:)) }
     var care: Bool { snapshot.care }
     var documentReading: Bool { snapshot.documentReading }
+    var magazine: Bool { snapshot.magazine }
 
     /// Asks the server; keeps the last answer when it can't be reached. Returns whether it answered.
     @discardableResult
@@ -129,7 +136,8 @@ final class AppConfig {
 
 /// Shown instead of the app when this version is too old to keep working with the backend: the My Health sky,
 /// a glass card saying what's needed and that nothing's lost, the App Store button (once the server gives its
-/// link) and "Check again".
+/// link), "Check again", and "Use it without syncing": someone's medicines and records are never locked away
+/// behind an update they can't make right now.
 struct UpdateRequiredView: View {
     private var config = AppConfig.shared
     @Environment(\.openURL) private var openURL
@@ -188,6 +196,15 @@ struct UpdateRequiredView: View {
                         throw StillOld(errorDescription: "Still needs \(config.minimum ?? "a newer version")")
                     }
                 }
+                AsyncButton(label: "Use it without syncing", leadingSymbol: "iphone", tone: .white, ink: Theme.ink,
+                            stretches: true, instant: true, showsLine: false, compact: true) {
+                    config.usingWithoutSync = true
+                }
+                Text("Your medicines, reminders and records stay on this iPhone. Nothing new reaches your account until you update.")
+                    .font(Typography.caption)
+                    .foregroundStyle(Theme.subtle)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.horizontal, 24)

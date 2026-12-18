@@ -35,6 +35,8 @@ struct GlassSlide: View {
     @State private var turn = 0
     @State private var fill: CGFloat = 0
     @State private var shown = false
+    /// Tapped: pushed into its edge for a moment before it opens, as the board's cards are (7 Dec).
+    @State private var pressed = false
 
     private var n: Int { max(1, slides.count) }
     private var at: Int { ((turn % n) + n) % n }
@@ -72,7 +74,8 @@ struct GlassSlide: View {
         .foregroundStyle(words)
         .modifier(SlideFace(onPhoto: onPhoto) { glass })
         .contentShape(RoundedRectangle(cornerRadius: 29, style: .continuous))
-        .onTapGesture { onOpen?() }
+        .environment(\.keyPressed, pressed)
+        .onTapGesture { press() }
         .simultaneousGesture(
             DragGesture(minimumDistance: 20).onEnded { value in
                 let dx = value.translation.width
@@ -115,6 +118,18 @@ struct GlassSlide: View {
     }
 
     private func go(_ d: Int) { advance(d, sounded: true) }
+
+    /// The board's tap: the card sinks into its lip with a soft haptic, and opens 110 ms later as it rises.
+    private func press() {
+        guard let onOpen, !pressed else { return }
+        pressed = true
+        UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.7)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(110))
+            pressed = false
+            onOpen()
+        }
+    }
 
     private func advance(_ d: Int, sounded: Bool) {
         guard slides.count > 1 else { return }

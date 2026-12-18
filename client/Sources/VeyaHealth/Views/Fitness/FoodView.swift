@@ -21,17 +21,19 @@ struct FoodView: View {
     @AppStorage(FitnessHealth.key) private var healthSync = false
     private let profileWatch = ProfileWatch()
 
-    @State private var day = Calendar.current.startOfDay(for: .now)
+    @State private var day = Day.calendar.startOfDay(for: .now)
     @State private var adding: MealSlot?
     @State private var editing: FoodEntry?
     @State private var settings = false
     @State private var otherApps: Nutrients?
     @State private var appeared = false
+    /// The calendar for picking any day of the past year.
+    @State private var picking = false
 
     var body: some View {
         let _ = profileWatch.stamp
         let summary = FitnessSummary(foods: foods.map(\.snapshot), weights: weights.map(\.snapshot))
-        let targets = Calendar.current.isDateInToday(day) ? FitnessTargets.today : FitnessTargets.build(person: .current)
+        let targets = Day.calendar.isDateInToday(day) ? FitnessTargets.today : FitnessTargets.build(person: .current)
         let hide = UserProfile.current.details.hideCalories ?? false
         let total = summary.total(on: day) + (otherApps ?? .zero)
 
@@ -123,7 +125,7 @@ struct FoodView: View {
         }
         .skyBackground(.workouts)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .sheet(item: $adding) { meal in
             FoodAddSheet(meal: meal, day: logTime(meal))
                 .presentationDetents([.large])
@@ -134,6 +136,13 @@ struct FoodView: View {
         .sheet(item: $editing) { entry in
             FoodEditSheet(entry: entry)
                 .presentationDetents([.medium, .large])
+                .photoSheet(photoTheme)
+                .presentationDragIndicator(.visible)
+                .presentationCornerRadius(32)
+        }
+        .sheet(isPresented: $picking) {
+            FoodDayPicker(day: $day)
+                .presentationDetents([.large])
                 .photoSheet(photoTheme)
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(32)
@@ -159,13 +168,13 @@ struct FoodView: View {
     // MARK: Heading and day
 
     private func heading(total: Nutrients, targets: FitnessTargets, hide: Bool) -> String {
-        let label = Calendar.current.isDateInToday(day) ? "Today" : Calendar.current.isDateInYesterday(day) ? "Yesterday" : day.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
+        let label = Day.calendar.isDateInToday(day) ? "Today" : Day.calendar.isDateInYesterday(day) ? "Yesterday" : day.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
         if hide { return "\(label)\nWhat you've eaten" }
         return "\(label)\n\(FoodText.kcal(total.calories)) of \(targets.calories.formatted()) kcal"
     }
 
     private var dayStrip: some View {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         return HStack(spacing: 8) {
             Button {
                 withAnimation(.snappy) { day = calendar.date(byAdding: .day, value: -1, to: day) ?? day }
@@ -176,8 +185,19 @@ struct FoodView: View {
             }
             .accessibilityLabel("Previous day")
             Spacer()
-            Text(day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
+            // Tap the date for the calendar: any day of the last twelve months (as Fitness History's).
+            Button { picking = true } label: {
+                HStack(spacing: 6) {
+                    Text(day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
+                    Image(systemName: "calendar")
+                        .font(Typography.caption)
+                        .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
+                }
                 .font(Typography.subtext)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("\(day.formatted(.dateTime.weekday(.wide).day().month(.wide))). Pick another day")
             Spacer()
             Button {
                 withAnimation(.snappy) { day = calendar.date(byAdding: .day, value: 1, to: day) ?? day }
@@ -197,7 +217,7 @@ struct FoodView: View {
 
     /// When a food added to a past day is logged: that day, at the meal's usual hour.
     private func logTime(_ meal: MealSlot) -> Date {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         if calendar.isDateInToday(day) { return .now }
         let hour = switch meal {
         case .breakfast: 8
@@ -257,7 +277,7 @@ struct FoodView: View {
     }
 
     private func mealCard(_ meal: MealSlot, summary: FitnessSummary, hide: Bool) -> some View {
-        let key = Day.key(for: day)
+        let key = Day.key(of: day)
         let entries = foods.filter { $0.day == key && $0.meal == meal }
         let total = entries.reduce(Nutrients.zero) { $0 + $1.nutrients }
         return VStack(alignment: .leading, spacing: 0) {
@@ -353,7 +373,7 @@ struct FoodView: View {
     // MARK: Week
 
     private func weekSection(_ summary: FitnessSummary, targets: FitnessTargets, hide: Bool) -> some View {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let today = calendar.startOfDay(for: .now)
         let days = (0..<7).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }
         let points = days.map { (day: $0, total: summary.total(on: $0)) }
@@ -536,5 +556,92 @@ struct FoodEditSheet: View {
         .foregroundStyle((photoTheme?.cream ?? Theme.ink))
         .padding(.horizontal, 24)
         .adaptiveGround()
+    }
+}
+
+/// The Food screen's calendar: Fitness History's month cards (`FitnessMonthCard`, each day a ring of its calories
+/// against the aim, dots for training and weigh-ins), this month in front and the eleven before it behind, swipe
+/// for them. Tap a day to show it; days to come can't be picked.
+struct FoodDayPicker: View {
+    @Environment(\.photoTheme) private var photoTheme
+    @Environment(\.dismiss) private var dismiss
+    @Binding var day: Date
+    @Query(sort: \FoodEntry.day) private var foods: [FoodEntry]
+    @Query(sort: \WeightEntry.day) private var weights: [WeightEntry]
+    @Query(sort: \WorkoutPlan.createdAt, order: .reverse) private var plans: [WorkoutPlan]
+    @AppStorage(ProfileKeys.watchConnected) private var watchConnected = false
+
+    var body: some View {
+        let book = FitnessBook(foods: foods.map(\.snapshot), weights: weights.map(\.snapshot), logs: plans.flatMap(\.logs), watch: watchConnected)
+        let calendar = Day.calendar
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Pick a day")
+                            .font(Typography.heading)
+                            .accessibilityAddTraits(.isHeader)
+                        Text("Swipe for earlier months")
+                            .font(Typography.caption)
+                            .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
+                    }
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark")
+                            .font(Typography.subtext)
+                            .frame(width: 40, height: 40)
+                            .background((photoTheme?.cream ?? Theme.ink).opacity(0.1), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
+                }
+                HStack(spacing: 14) {
+                    HStack(spacing: 6) {
+                        Circle().trim(from: 0, to: 0.7).stroke(FitnessStyle.calories, lineWidth: 2.5).rotationEffect(.degrees(-90)).frame(width: 10, height: 10)
+                        Text("Calories against your aim").font(Typography.caption).foregroundStyle((photoTheme?.soft ?? Theme.subtle))
+                    }
+                    legend(FitnessStyle.accent, "Training")
+                    legend(FitnessStyle.weight, "Weigh-in")
+                }
+                .padding(.top, 16)
+                PeekDeck(
+                    items: book.months(wholeYear: true).map(FitnessMonth.init),
+                    onOpen: { _ in },
+                    label: { "\($0.start.formatted(.dateTime.month(.wide).year())). Swipe for other months." },
+                    tint: { _ in FitnessStyle.deep }
+                ) { month, _, _ in
+                    FitnessMonthCard(month: month.start, book: book, onOpen: { _ in }, picked: day) { picked in
+                        withAnimation(.snappy) { day = calendar.startOfDay(for: picked) }
+                        dismiss()
+                    }
+                }
+                .padding(.top, 18)
+                if !calendar.isDateInToday(day) {
+                    Button {
+                        withAnimation(.snappy) { day = calendar.startOfDay(for: .now) }
+                        dismiss()
+                    } label: {
+                        Label("Back to today", systemImage: "arrow.uturn.backward")
+                            .font(Typography.subtext)
+                            .foregroundStyle(photoTheme?.deep ?? .white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 50)
+                            .background(photoTheme?.cream ?? Theme.ink, in: Capsule())
+                    }
+                    .buttonStyle(CardButtonStyle())
+                    .padding(.top, 28)
+                }
+            }
+            .foregroundStyle(photoTheme?.cream ?? Theme.ink)
+            .padding(24)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func legend(_ color: Color, _ text: String) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(text).font(Typography.caption).foregroundStyle((photoTheme?.soft ?? Theme.subtle))
+        }
     }
 }

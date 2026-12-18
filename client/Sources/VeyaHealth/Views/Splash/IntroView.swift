@@ -378,13 +378,19 @@ struct IntroView: View {
             .accessibilityElement(children: .combine)
         } else {
             VStack(spacing: 12) {
+                // Above the buttons, not below: below, the consent line sits over it and takes its taps.
+                #if DEBUG
+                Button(action: onDemo) {
+                    Text("Use the demo account")
+                        .font(Typography.subtext)
+                        .foregroundStyle(.white.opacity(0.8))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                #endif
                 SignInButtons(onApple: onApple, onGoogle: onGoogle)
                     .environment(\.buttonGlow, false)
-                #if DEBUG
-                Button("Use the demo account", action: onDemo)
-                    .font(Typography.subtext)
-                    .foregroundStyle(.white.opacity(0.8))
-                #endif
             }
         }
     }

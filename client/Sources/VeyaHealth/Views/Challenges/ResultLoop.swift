@@ -404,18 +404,18 @@ struct ResultLoop: View {
     /// and the days outside it left pale.
     private var bestWeek: [StreakFlame.Day] {
         let days = challengeDays
-        var calendar = Calendar.current
+        var calendar = Day.calendar
         calendar.firstWeekday = 2
         var bestEnd = days.last ?? Day.local(challenge.startDate), best = 0, run = 0
         for day in days {
-            run = challenge.kept(on: day) ? run + 1 : 0
+            run = challenge.kept(on: Day.key(of: day, calendar: calendar)) ? run + 1 : 0
             if run > best { best = run; bestEnd = day }
         }
         guard let monday = calendar.dateInterval(of: .weekOfYear, for: bestEnd)?.start,
               let first = days.first, let last = days.last else { return Array(repeating: .todo, count: 7) }
         return (0..<7).map { i in
             let day = calendar.date(byAdding: .day, value: i, to: monday) ?? monday
-            if challenge.kept(on: day) { return .done }
+            if challenge.kept(on: Day.key(of: day, calendar: calendar)) { return .done }
             if day >= calendar.startOfDay(for: first) && day <= calendar.startOfDay(for: last) { return .missed }
             return .todo
         }
@@ -449,7 +449,7 @@ struct ResultLoop: View {
 
     @ViewBuilder
     private func dayDot(_ day: Date, size: Double) -> some View {
-        if let log = challenge.log(on: day) {
+        if let log = challenge.log(on: Day.key(of: day)) {
             Image(systemName: log.kept ? "checkmark" : "xmark")
                 .font(Typography.caption)
                 .fontWeight(.bold)
@@ -490,7 +490,8 @@ struct ResultLoop: View {
 
     /// The dates, like a ticket: started, ended, and how long it ran.
     private var datesFace: some View {
-        let weekday: (Date) -> String = { Day.shown($0).formatted(.dateTime.weekday(.wide)) }
+        // Start and finish are day keys.
+        let weekday: (Date) -> String = { Day.local($0).formatted(.dateTime.weekday(.wide)) }
         return VStack(alignment: .leading, spacing: 0) {
             Eyebrow("Started", color: (photoTheme?.soft ?? Theme.subtle))
             Text(challenge.startDate.challengeDay)
@@ -756,7 +757,14 @@ struct ResultLoop: View {
 
     private func stampFront(gesture: Bool) {
         guard let slot = order.first else { return }
-        stamp(slot, x: 24 + random() * 52, y: 20 + random() * 56, gesture: gesture)
+        let spot = edgeSpot()
+        stamp(slot, x: spot.x, y: spot.y, gesture: gesture)
+    }
+
+    /// Where a sticker lands when nobody pointed: down the print's right edge, top or bottom, clear of its words
+    /// (one sat on "0 days in a row.", 18 Dec). A double tap still puts it where the finger was.
+    private func edgeSpot() -> (x: Double, y: Double) {
+        (74 + random() * 14, random() < 0.5 ? 10 + random() * 16 : 72 + random() * 14)
     }
 
     private func bringUp(_ slot: Slot) {
@@ -782,7 +790,10 @@ struct ResultLoop: View {
             try? await Task.sleep(for: .seconds(1))
             guard Date.now.timeIntervalSince(touched) >= 6, !fan, drag == nil else { continue }
             beat += 1
-            if beat % 5 == 2 { stamp(order[0], x: 22 + random() * 56, y: 18 + random() * 60, gesture: false) }
+            if beat % 5 == 2 {
+                let spot = edgeSpot()
+                stamp(order[0], x: spot.x, y: spot.y, gesture: false)
+            }
             if beat % 5 == 0 { leaf(dx: beat % 10 == 0 ? -1 : 1, dy: -0.32, speed: 0.9, from: .zero, gesture: false) }
         }
     }
@@ -790,7 +801,7 @@ struct ResultLoop: View {
     // MARK: The prints
 
     private var challengeDays: [Date] {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         // The start and finish are day keys: their dates as local midnights here.
         let start = Day.local(challenge.startDate, calendar: calendar)
         let end = Day.local(challenge.finishedDate, calendar: calendar)

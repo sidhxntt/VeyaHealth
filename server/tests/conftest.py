@@ -73,7 +73,9 @@ async def clean(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
     yield
     async with engine.begin() as connection:
         await connection.execute(
-            text("TRUNCATE users, identities, refresh_tokens, records, documents, devices, ai_usage, idempotency_keys CASCADE")
+            text(
+                "TRUNCATE users, identities, refresh_tokens, records, documents, devices, ai_usage, idempotency_keys, magazine_issues CASCADE"
+            )
         )
 
 

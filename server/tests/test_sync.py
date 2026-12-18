@@ -233,3 +233,14 @@ async def test_tombstones_are_purged_after_a_long_while(client: AsyncClient, use
         await connection.execute(text("update records set updated_at = now() - interval '500 days'"))
     async with SessionLocal() as session:
         assert await sync.purge_tombstones(session) == 1
+
+
+async def test_the_size_limit_counts_bytes_as_stored(client: AsyncClient, user: dict) -> None:
+    # 60,000 Devanagari letters are 180 KB as UTF-8. Counted as "\\uXXXX" escapes they'd be 360 KB, and refused.
+    hindi = change("n-hi", "2026-11-17T10:00:00Z", {"text": "क" * 60_000})
+    pushed = (await client.post("/v1/sync/push", json={"changes": [hindi]}, headers=bearer(user))).json()
+    assert pushed["skipped"] == [] and pushed["accepted"] == 1
+    # 100,000 of them are 300 KB: over the limit however they're counted, so skipped and reported.
+    big = change("n-big", "2026-11-17T10:00:00Z", {"text": "क" * 100_000})
+    pushed = (await client.post("/v1/sync/push", json={"changes": [big]}, headers=bearer(user))).json()
+    assert pushed["accepted"] == 0 and [s["id"] for s in pushed["skipped"]] == ["n-big"]

@@ -15,11 +15,13 @@ from app.api.routes import documents as documents_route
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import Document
+from app.schemas.documents import Extracted, LabFinding, LabResult
 from app.services import jobs, storage, usage
 from app.services.documents import extract as extract_module
 from app.services.documents import ocr as ocr_module
 from app.services.documents import pipeline
-from app.services.documents.extract import _canonical, _date, by_rules
+from app.services.documents.extract import _canonical, _date, by_rules, merge, plain_frequency
+from app.services.documents.text import chunks, clean_pages
 from tests.conftest import bearer, pushes, sign_in
 
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
@@ -82,6 +84,115 @@ async def test_upload_reads_a_lab_report(client: AsyncClient, user: dict) -> Non
     user_id = (await client.get("/v1/me", headers=bearer(user))).json()["id"]
     kept = await storage.stored(storage.new_key(uuid.UUID(user_id), uuid.UUID(document["id"])))
     assert kept != data and b"PNG" not in kept[:16]
+
+
+async def test_the_list_can_be_brief_and_paged(client: AsyncClient, user: dict) -> None:
+    sent = []
+    for name in ("a", "b", "c"):
+        reply = await client.post(
+            "/v1/documents",
+            headers=bearer(user),
+            data={"kind": "lab_report", "client_id": f"doc-{name}"},
+            files={"file": (f"{name}.png", lab_image(), "image/png")},
+        )
+        assert reply.status_code == 202, reply.text
+        sent.append(reply.json()["id"])
+    everything = (await client.get("/v1/documents", headers=bearer(user))).json()
+    assert [row["id"] for row in everything] == sent[::-1] and all(row["extracted"] for row in everything)
+    # Brief: the same rows with what the app needs to find a page, and no reading.
+    brief = (await client.get("/v1/documents", params={"brief": "true"}, headers=bearer(user))).json()
+    assert [(row["id"], row["client_id"]) for row in brief] == [(row["id"], row["client_id"]) for row in everything]
+    assert all(row["extracted"] is None and row["status"] == "ready" for row in brief)
+    # Paged: two, then the rest from where the first page ended.
+    first = (await client.get("/v1/documents", params={"brief": "true", "limit": 2}, headers=bearer(user))).json()
+    assert [row["id"] for row in first] == sent[::-1][:2]
+    rest = (await client.get("/v1/documents", params={"limit": 2, "before": first[-1]["created_at"]}, headers=bearer(user))).json()
+    assert [row["id"] for row in rest] == sent[:1] and rest[0]["extracted"]
+    assert (await client.get("/v1/documents", params={"limit": 0}, headers=bearer(user))).status_code == 422
+
+
+def test_rules_keep_a_repeat_in_another_unit_and_name_a_different_value() -> None:
+    text = (
+        "Neutrophils 55 % 40 - 80\nNeutrophils 4.4 10^3/uL 2.0 - 7.0\n"
+        "Glucose 92 mg/dL 70 - 100\nGlucose 148 mg/dL 70 - 140\n"
+        "Triglycerides 162.5 mg/dL < 150\nTriglycerides 162 mg/dL < 150\n"
+    )
+    extracted = by_rules(text, "lab_report")
+    # Another unit is its own result; the same unit again keeps the first.
+    assert [(r.test, r.value) for r in extracted.results] == [
+        ("Neutrophils", 55),
+        ("Neutrophils", 4.4),
+        ("Glucose", 92),
+        ("Triglycerides", 162.5),
+    ]
+    # A really different second value is named, a rounded copy isn't.
+    assert [note for note in extracted.notes if "more than once" in note] == [
+        "Glucose is printed more than once with different values: the first was kept. Check against the report."
+    ]
+
+
+def test_a_garbled_text_layer_isnt_trusted() -> None:
+    assert ocr_module.usable("HbA1c 6.4 % 4.0 - 5.6 Fasting Glucose 92 mg/dL 70 - 100")
+    assert ocr_module.usable("हीमोग्लोबिन 13.5 ग्राम प्रति डेसीलीटर सामान्य सीमा 13 से 17")
+    assert not ocr_module.usable("(cid:12)(cid:44)(cid:7)(cid:19)(cid:3)(cid:88)(cid:21)(cid:9) (cid:30)(cid:31)")
+    assert not ocr_module.usable("□□□ ▯▯▯ ··· ••• ◦◦◦ ▪▪▪ ––– ___ === +++ ~~~ ^^^ ### @@@")
+    assert not ocr_module.usable("HbA1c 6.4")
+
+
+async def test_one_page_that_wont_open_doesnt_lose_the_rest(client: AsyncClient, user: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    later(monkeypatch)
+    real = pipeline.read_text
+    opened: list[int] = []
+
+    def read(data, content_type, left, layer=None):  # type: ignore[no-untyped-def]
+        opened.append(len(opened))
+        if len(opened) == 2:
+            raise OSError("damaged file")
+        return real(data, content_type, left, layer)
+
+    monkeypatch.setattr(pipeline, "read_text", read)
+    group = str(uuid.uuid4())
+    first = await send_page(client, user, group, 0, 2, text_image(PAGE_ONE))
+    await send_page(client, user, group, 1, 2, text_image(PAGE_TWO))
+    document = (await client.get(f"/v1/documents/{first['id']}", headers=bearer(user))).json()
+    assert document["status"] == "ready", document
+    assert any("hba1c" in r["test"].lower() for r in document["extracted"]["results"])
+    assert "Page 2 couldn't be opened and was left out." in document["extracted"]["notes"]
+
+
+async def test_a_reading_that_runs_out_of_time_says_so(client: AsyncClient, user: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    queued: list = []
+
+    async def hold(document_id, defer_by=None):  # type: ignore[no-untyped-def]
+        queued.append(document_id)
+
+    monkeypatch.setattr(jobs, "enqueue_document", hold)
+    sent = await client.post(
+        "/v1/documents", headers=bearer(user), data={"kind": "lab_report"}, files={"file": ("r.png", lab_image(), "image/png")}
+    )
+    assert sent.status_code == 202 and sent.json()["status"] == "processing" and queued
+
+    async def slow(session, document, pages):  # type: ignore[no-untyped-def]
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(pipeline, "_read", slow)
+    # The worker's job timeout, as it reaches the reading: a cancel, after "long enough" (here: at once).
+    monkeypatch.setattr(pipeline, "TIMED_OUT_AFTER", 0.0)
+    reading = asyncio.create_task(pipeline.process_document(queued[0]))
+    await asyncio.sleep(0.3)
+    reading.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await reading
+    document = (await client.get(f"/v1/documents/{sent.json()['id']}", headers=bearer(user))).json()
+    assert (document["status"], document["error"]) == ("failed", pipeline.TOO_LONG)
+
+
+async def test_a_file_that_cant_be_deleted_isnt_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(key):  # type: ignore[no-untyped-def]
+        raise PermissionError("read-only volume")
+
+    monkeypatch.setattr(storage, "_path", broken)
+    assert await storage.delete("someone/some-file") is None
 
 
 async def test_documents_are_private_and_deletable(client: AsyncClient, user: dict) -> None:
@@ -229,6 +340,77 @@ async def test_a_missing_page_doesnt_hold_up_the_rest(client: AsyncClient, user:
     assert await pipeline.process_document(uuid.UUID(first["id"])) == "ready"
     document = (await client.get(f"/v1/documents/{first['id']}", headers=bearer(user))).json()
     assert document["extracted"]["notes"] == ["Read 1 of 3 pages: the others hadn't arrived."]
+
+
+PAGE_THREE = "Page 3\nUric Acid       5.5      mg/dL   3.4 - 7.0\n"
+
+
+async def read_alone(client: AsyncClient, user: dict, group: str, count: int) -> uuid.UUID:
+    """Page 1 of `count`, read once the wait for the others is over, with only itself."""
+    first = await send_page(client, user, group, 0, count, text_image(PAGE_ONE))
+    document_id = uuid.UUID(first["id"])
+    assert await pipeline.process_document(document_id) == "ready"
+    return document_id
+
+
+async def fetched(client: AsyncClient, user: dict, document_id: uuid.UUID) -> dict:
+    return (await client.get(f"/v1/documents/{document_id}", headers=bearer(user))).json()
+
+
+async def test_late_pages_are_read_again_once_the_set_is_complete(client: AsyncClient, user: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    later(monkeypatch)
+    group = str(uuid.uuid4())
+    document_id = await read_alone(client, user, group, 3)
+    # A straggler that leaves the set incomplete: not read yet.
+    await send_page(client, user, group, 1, 3, text_image(PAGE_TWO))
+    assert (await fetched(client, user, document_id))["pages"] == 1
+    # The last one: a single reading of all three.
+    await send_page(client, user, group, 2, 3, text_image(PAGE_THREE))
+    document = await fetched(client, user, document_id)
+    assert document["status"] == "ready" and document["pages"] == 3
+    assert {"LDL Cholesterol", "Uric Acid"} <= {r["test"] for r in document["extracted"]["results"]}
+    async with SessionLocal() as session:
+        assert (await session.get(Document, document_id)).rereads == 1
+
+
+async def test_late_pages_that_stop_coming_are_read_once_it_goes_quiet(
+    client: AsyncClient, user: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    later(monkeypatch)
+    group = str(uuid.uuid4())
+    document_id = await read_alone(client, user, group, 3)
+    await send_page(client, user, group, 1, 3, text_image(PAGE_TWO))
+    # Too soon after the last page: left alone.
+    assert await pipeline.reread_quiet() == 0
+    # Quiet for ten minutes: read with what's there.
+    assert await pipeline.reread_quiet(datetime.now(UTC) + timedelta(minutes=11)) == 1
+    assert (await fetched(client, user, document_id))["pages"] == 2
+    # Nothing new since: not read again.
+    assert await pipeline.reread_quiet(datetime.now(UTC) + timedelta(minutes=22)) == 0
+
+
+async def test_late_pages_past_the_limit_or_the_cap_are_noted_not_read(
+    client: AsyncClient, user: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    later(monkeypatch)
+    # Read again twice already.
+    group = str(uuid.uuid4())
+    document_id = await read_alone(client, user, group, 2)
+    async with SessionLocal() as session:
+        await session.execute(update(Document).where(Document.id == document_id).values(rereads=pipeline.MAX_REREADS))
+        await session.commit()
+    await send_page(client, user, group, 1, 2, text_image(PAGE_TWO))
+    document = await fetched(client, user, document_id)
+    assert document["status"] == "ready" and document["pages"] == 1
+    assert pipeline.LATE_UNREAD in document["extracted"]["notes"]
+    # Past today's cap: the earlier reading stays, and nothing is read.
+    group = str(uuid.uuid4())
+    document_id = await read_alone(client, user, group, 2)
+    monkeypatch.setattr(get_settings(), "care_daily_tokens", 0)
+    await send_page(client, user, group, 1, 2, text_image(PAGE_TWO))
+    document = await fetched(client, user, document_id)
+    assert document["status"] == "ready" and document["pages"] == 1
+    assert pipeline.LATE_OVER_CAP in document["extracted"]["notes"]
 
 
 async def test_pages_the_phone_read_are_only_kept(client: AsyncClient, user: dict, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -457,16 +639,16 @@ async def test_uploads_are_limited_per_hour(client: AsyncClient, user: dict, mon
 
 async def test_past_the_daily_cap_documents_are_read_by_rules(client: AsyncClient, user: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     asked: list[bool] = []
-    original = pipeline.extract
+    original = pipeline.read_lab
 
-    async def extract(text, kind, use_model=True):  # type: ignore[no-untyped-def]
+    async def read_lab(pages, use_model=True):  # type: ignore[no-untyped-def]
         asked.append(use_model)
-        return await original(text, kind, use_model=use_model)
+        return await original(pages, use_model=use_model)
 
     async def over(session, user_id):  # type: ignore[no-untyped-def]
         return True
 
-    monkeypatch.setattr(pipeline, "extract", extract)
+    monkeypatch.setattr(pipeline, "read_lab", read_lab)
     monkeypatch.setattr(usage, "over_cap", over)
     created = (
         await client.post(
@@ -478,34 +660,196 @@ async def test_past_the_daily_cap_documents_are_read_by_rules(client: AsyncClien
     assert asked == [False] and document["status"] == "ready" and document["extracted"]["method"] == "rules"
 
 
-async def test_the_model_reads_with_a_note_when_text_is_cut(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_long_report_is_read_whole_in_parts(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[str] = []
+
     class Model:
         name = "fake"
 
         async def complete(self, system, messages, max_tokens=2000):  # type: ignore[no-untyped-def]
-            assert len(messages[0].text) == extract_module.MODEL_TEXT_LIMIT
+            sent.append(messages[0].text)
+            number = len(sent)
             return (
-                '{"title": "Lipids", "date": "2031-01-01", "category": "heart", "results": [{"test": "HbAlc", "value": 6.4, "unit": "%"}]}'
+                '{"title": "Checkup", "date": "2031-01-01", "category": "heart", "results": ['
+                f'{{"test": "HbAlc", "value": 6.4, "unit": "%"}}, {{"test": "Test {number}", "value": {number}, "unit": "U"}},'
+                '{"test": "Odd", "value": "<0.01"}]}'
             )
 
     monkeypatch.setattr(extract_module, "get_llm", lambda: Model())
-    text = "Reported: 12/08/2026\n" + "x" * 30_000
-    extracted = await extract_module.extract(text, "lab_report")
-    assert extracted.method == "model" and extracted.results[0].test == "HbA1c"
-    # A date in the future is the model's mistake: the rules' pick instead.
-    assert extracted.date == date(2026, 8, 12)
-    assert extracted.notes == ["This document is long: only its first part was read."]
+    # 30 pages of different results: far past what one call takes.
+    pages = [f"Reported: 12/08/2026\nPage {n} " + "\n".join(f"Result {n}-{i} {i}.5 mg/dL 1 - 9" for i in range(60)) for n in range(30)]
+    extracted = await extract_module.read_lab(pages)
+    assert len(sent) > 1 and all(len(text) <= extract_module.MODEL_TEXT_LIMIT + 40 for text in sent)
+    assert sent[0].startswith(f"Part 1 of {len(sent)}") and "[Page 30]" in sent[-1]
+    # Every part's results, the same test once, and a row that isn't a number left out (the rest kept).
+    names = [r.test for r in extracted.results]
+    assert names.count("HbA1c") == 1 and len(names) == 1 + len(sent)
+    # A date in the future is the model's mistake: the rules' pick instead. Nothing was cut, so nothing to say.
+    assert extracted.method == "model" and extracted.date == date(2026, 8, 12) and extracted.notes == []
     # Past the cap, the model isn't asked at all.
-    assert (await extract_module.extract(text, "lab_report", use_model=False)).method == "rules"
+    assert (await extract_module.read_lab(pages, use_model=False)).method == "rules"
+
+
+async def test_a_part_the_model_cant_read_is_read_by_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[int] = []
+
+    class Model:
+        name = "fake"
+
+        async def complete(self, system, messages, max_tokens=2000):  # type: ignore[no-untyped-def]
+            calls.append(1)
+            if len(calls) == 2:
+                raise extract_module.LLMError("down")
+            return '{"results": [{"test": "Hemoglobin", "value": 16.5, "unit": "g/dL", "low": 13, "high": 17}]}'
+
+    monkeypatch.setattr(extract_module, "get_llm", lambda: Model())
+    pages = ["Hemoglobin 16.5 g/dL 13.0 - 17.0\n" + "x\n" * 4000, "Uric Acid 5.5 mg/dL 3.4 - 7.0\n" + "y\n" * 4000]
+    extracted = await extract_module.read_lab(pages)
+    assert {r.test for r in extracted.results} == {"Hemoglobin", "Uric Acid"}
+    assert extracted.notes == ["Part of this report was read by simpler rules: check its values against the report."]
+
+
+def test_repeated_page_furniture_and_prose_are_left_out() -> None:
+    header = "Patient NAME : Mr A Person\nSample Collected : Apr 08, 2025, 12:00 PM Report Date : Apr 08, 2025, 03:32 PM."
+    prose = "Lipid level assessments must be made following 9 to 12 hours of fasting, otherwise assay results might be off."
+    pages = [
+        f"{header}\nHemoglobin 16.5 g/dL 13.0 - 17.0\nCalculated",
+        f"{header}\nMCV 85.9 fl 83 - 101\nCalculated\n{prose}",
+        f"{header}\nUric Acid 5.5 mg/dL 3.4 - 7.0\nCalculated",
+    ]
+    cleaned = clean_pages(pages)
+    # The patient block (and its dated line, however long) is kept once, on the first page; prose isn't kept.
+    assert cleaned[0].startswith("Patient NAME") and "Report Date" in cleaned[0]
+    assert "Patient NAME" not in cleaned[1] and "Patient NAME" not in cleaned[2] and "assessments" not in cleaned[1]
+    assert "MCV 85.9" in cleaned[1] and "Uric Acid 5.5" in cleaned[2]
+    # A result with a long reference range is a result, not prose.
+    row = "LDL Cholesterol 142 mg/dL Optimal: <100 Near Optimal: 100-129 Borderline High: 130-159 High: 160-189 Very High: >=190"
+    assert clean_pages([row])[0] == row
+    # A prescription keeps its sentences.
+    assert prose in clean_pages([prose], prose=False)[0]
+    # Parts break between pages, each page marked.
+    parts = chunks(["a" * 50, "", "b" * 50], limit=70)
+    assert parts == ["[Page 1]\n" + "a" * 50, "[Page 3]\n" + "b" * 50]
+
+
+def test_results_printed_twice_are_kept_once() -> None:
+    summary = Extracted(title="Health Summary", results=[LabResult(test="Triglycerides", value=162.5)])
+    table = Extracted(
+        issuer="Redcliffe Labs",
+        category="heart",
+        results=[
+            LabResult(test="Triglycerides", value=162.5, unit="mg/dL", high=150),
+            LabResult(test="Neutrophils", value=55, unit="%", low=40, high=80),
+            LabResult(test="Neutrophils.", value=4.4, unit="10^3/µl", low=2, high=7),
+        ],
+        findings=[LabFinding(test="HBsAg", result="Non reactive", expected="Non reactive")],
+    )
+    advisory = Extracted(
+        results=[LabResult(test="Triglycerides", value=162, unit="mg/dL")], findings=[LabFinding(test="HBsAg", result="Non reactive")]
+    )
+    merged = merge([summary, table, advisory])
+    triglycerides = merged.results[0]
+    assert (triglycerides.unit, triglycerides.high, triglycerides.value) == ("mg/dL", 150, 162.5)
+    # The same test in another unit is its own result; the advisory's rounded copy isn't.
+    assert [r.test for r in merged.results] == ["Triglycerides", "Neutrophils", "Neutrophils."]
+    assert len(merged.findings) == 1 and merged.category == "heart" and merged.issuer == "Redcliffe Labs"
+
+
+def test_rules_read_results_in_words_and_names_on_their_own_line() -> None:
+    text = (
+        "HEPATITIS B SURFACE ANTIGEN (HBsAg) NON REACTIVE NON REACTIVE\nImmunochromatographic\n"
+        "Urine Glucose (sugar) Negative - Negative\nRed blood Cells Absent /hpf Absent\n"
+        "Hemoglobin\nCyanide free spectrophotometry\n16.5 g/dL 13.0 - 17.0\n"
+        "SGPT/ALT 42.2 U/L up to 41\nGlucose Fasting 77.7 mg/dL 70 - <100\n"
+    )
+    extracted = by_rules(text, "lab_report")
+    found = {r.test: r for r in extracted.results}
+    assert found["Hemoglobin"].value == 16.5 and found["Hemoglobin"].high == 17
+    assert found["SGPT/ALT"].high == 41 and found["SGPT/ALT"].low is None
+    assert (found["Glucose Fasting"].low, found["Glucose Fasting"].high) == (70, 100)
+    findings = {f.test: f for f in extracted.findings}
+    assert findings["HEPATITIS B SURFACE ANTIGEN (HBsAg)"].result == "Non reactive"
+    assert findings["Urine Glucose (sugar)"].expected == "Negative" and findings["Red blood Cells"].result == "Absent"
+    assert _date("Collected : 22/Feb/2026 07:09AM", date(2026, 12, 5)) == date(2026, 2, 22)
+
+
+def test_shorthand_is_said_plainly() -> None:
+    assert plain_frequency("BD") == "twice a day (BD)"
+    assert plain_frequency("1-0-1") == "morning and night (1-0-1)"
+    assert plain_frequency("1-1-1") == "morning, afternoon and night (1-1-1)"
+    assert plain_frequency("½-0-½") == "½ morning, ½ night (½-0-½)"
+    assert plain_frequency("OD HS") == "once a day, at bedtime (OD HS)"
+    assert plain_frequency("after food") == "after food" and plain_frequency(None) is None
+
+
+async def test_prescriptions_are_read_from_their_pictures(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict = {}
+
+    class Model:
+        name = "fake"
+
+        async def see_pages(self, system, prompt, pages, max_tokens=2000):  # type: ignore[no-untyped-def]
+            seen.update(pages=len(pages), prompt=prompt, system=system)
+            return (
+                '{"title": "Fever", "date": "2026-11-30", "category": "infection", "items": ['
+                '{"name": "Azithromycin", "strength": "500 mg", "frequency": "OD", "duration_days": 3, "unsure": false, "unclear": "x"},'
+                '{"name": "Pan", "frequency": "1-0-1", "unsure": true, "unclear": "the strength"}]}'
+            )
+
+        async def complete(self, system, messages, max_tokens=2000):  # type: ignore[no-untyped-def]
+            raise AssertionError("read from the pictures, not the text")
+
+    monkeypatch.setattr(extract_module, "get_llm", lambda: Model())
+    page = (lab_image(), "image/png")
+    extracted = await extract_module.read_prescription([page] * 8, "Dr Rao Clinic")
+    # At most six pages, the OCR text beside them, the JSON shape spelled out.
+    assert seen["pages"] == 6 and "Dr Rao Clinic" in seen["prompt"] and '"unsure"' in seen["system"] and "{{" not in seen["system"]
+    assert extracted.method == "vision" and extracted.date == date(2026, 11, 30)
+    first, second = extracted.items
+    assert first.frequency == "once a day (OD)" and not first.unsure and first.unclear is None
+    assert second.unsure and second.unclear == "the strength"
+
+    # When the model can't look, the text is read (by rules here), shorthand still said plainly.
+    class Down(Model):
+        async def see_pages(self, system, prompt, pages, max_tokens=2000):  # type: ignore[no-untyped-def]
+            raise extract_module.LLMError("down")
+
+        async def complete(self, system, messages, max_tokens=2000):  # type: ignore[no-untyped-def]
+            raise extract_module.LLMError("down")
+
+    monkeypatch.setattr(extract_module, "get_llm", lambda: Down())
+    extracted = await extract_module.read_prescription([page], "1. Tab Metformin 500 mg BD x 30 days")
+    assert extracted.method == "rules" and extracted.items[0].frequency == "twice a day (BD)"
+
+
+async def test_a_pdf_page_sent_as_a_picture_is_read_from_its_own_text(
+    client: AsyncClient, user: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_ocr(image):  # type: ignore[no-untyped-def]
+        raise AssertionError("read from the text that came with it")
+
+    monkeypatch.setattr(ocr_module, "_ocr", no_ocr)
+    blank = Image.new("RGB", (400, 500), "white")
+    buffer = io.BytesIO()
+    blank.save(buffer, "JPEG")
+    response = await client.post(
+        "/v1/documents",
+        headers=bearer(user),
+        data={"kind": "lab_report", "client_id": "pdf-page", "text": "Hemoglobin 16.5 g/dL 13.0 - 17.0\nUric Acid 5.5 mg/dL 3.4 - 7.0"},
+        files={"file": ("page-0.jpg", buffer.getvalue(), "image/jpeg")},
+    )
+    document = (await client.get(f"/v1/documents/{response.json()['id']}", headers=bearer(user))).json()
+    assert document["status"] == "ready", document
+    assert {r["test"] for r in document["extracted"]["results"]} == {"Hemoglobin", "Uric Acid"}
 
 
 def test_long_pdfs_say_what_was_read(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ocr_module, "_ocr", lambda image: "")
-    pages = [Image.new("RGB", (200, 260), "white") for _ in range(12)]
+    pages = [Image.new("RGB", (200, 260), "white") for _ in range(45)]
     buffer = io.BytesIO()
     pages[0].save(buffer, "PDF", save_all=True, append_images=pages[1:])
     reading = ocr_module.read_text(buffer.getvalue(), "application/pdf")
-    assert reading.pages == 12 and reading.notes == ["Only the first 10 of 12 pages were read."]
+    assert reading.pages == 45 and len(reading.texts) == 40 and reading.notes == ["Only the first 40 of 45 pages were read."]
     assert ocr_module.sniff(buffer.getvalue()) == "application/pdf"
 
 

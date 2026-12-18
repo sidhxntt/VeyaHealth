@@ -25,7 +25,8 @@ class Change(BaseModel):
     def _size(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
         import json
 
-        if value is not None and len(json.dumps(value, separators=(",", ":"))) > MAX_PAYLOAD_BYTES:
+        # In UTF-8 bytes: escaped, every Hindi or Tamil letter would count six times.
+        if value is not None and len(json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode()) > MAX_PAYLOAD_BYTES:
             raise ValueError("payload is larger than 256 KB")
         return value
 

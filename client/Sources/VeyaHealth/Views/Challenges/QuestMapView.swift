@@ -69,7 +69,7 @@ struct QuestMapView: View {
         .adaptiveGround(.clear)
         .overlay { ConfettiBurst(trigger: confetti) }
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .sensoryFeedback(.success, trigger: confetti)
         .onAppear { motion.start(ride: riderAt, reduced: reduceMotion) }
         .onDisappear { motion.stop() }
@@ -171,14 +171,14 @@ struct QuestMapView: View {
         if challenge.outcome == .passed { return "Made it!" }
         if challenge.outcome == .failed { return "Ended" }
         let day = min(todayIndex, goal)
-        if let log = challenge.log(on: Day.now) { return log.kept ? "Day \(day) ✓" : "Slipped" }
+        if let log = challenge.log(on: Day.today) { return log.kept ? "Day \(day) ✓" : "Slipped" }
         return "Day \(day)"
     }
 
     /// Stops the rider has passed: every day before today, and today once it's kept.
     private var stops: Int {
         if challenge.outcome == .passed { return goal }
-        let keptToday = challenge.log(on: Day.now)?.kept == true
+        let keptToday = challenge.log(on: Day.today)?.kept == true
         return min(goal, todayIndex - 1 + (keptToday ? 1 : 0))
     }
 
@@ -197,7 +197,7 @@ struct QuestMapView: View {
     // MARK: The floating bar
 
     private var asking: Bool {
-        challenge.outcome == .active && challenge.log(on: Day.now) == nil && note == nil
+        challenge.outcome == .active && challenge.log(on: Day.today) == nil && note == nil
     }
 
     private var bar: some View {
@@ -251,7 +251,7 @@ struct QuestMapView: View {
                 ? ("This quest has ended", "Every day counts. Try it again when you're ready.")
                 : ("Open your Protect chest?", "It puts the missed day back on the path.")
         }
-        if let log = challenge.log(on: Day.now) {
+        if let log = challenge.log(on: Day.today) {
             return log.kept ? ("Day \(day) logged", wonLine) : ("Slip logged for today", "Tomorrow's a fresh day on the path.")
         }
         if note != nil { return ("Day \(day)", "Sending…") }

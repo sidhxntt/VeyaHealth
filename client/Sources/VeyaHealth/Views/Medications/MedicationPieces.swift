@@ -301,7 +301,7 @@ struct EditDoseTimesView: View {
                 .padding(.bottom, 8)
         }
         .onAppear(perform: load)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
     }
 
     private var card: some View {

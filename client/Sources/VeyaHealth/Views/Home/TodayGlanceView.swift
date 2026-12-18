@@ -48,7 +48,7 @@ struct TodayGlanceView: View {
     /// Which section the chips show: "all", or a section's id.
     @State private var filter = "all"
 
-    private let calendar = Calendar.current
+    private var calendar: Calendar { Day.calendar }
 
     // MARK: Rows
 
@@ -165,7 +165,7 @@ struct TodayGlanceView: View {
         }
         .skyBackground(.dusk)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .onAppear { appeared = true }
         .task { await loadReminders() }
         .enableInjection()
@@ -215,9 +215,12 @@ struct TodayGlanceView: View {
                     .foregroundStyle(.white)
                     .frame(width: 30, height: 30)
                     .background(section.tint, in: Circle())
+                // The title keeps its line; a long status wraps inside its own pill ("Goals and checks" broke in two
+                // beside "0 of 5 checked in", 18 Dec).
                 Text(section.title)
                     .font(Typography.button)
                     .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
                 Spacer(minLength: 8)
                 Text(section.status)
                     .font(Typography.caption)
@@ -339,10 +342,10 @@ struct TodayGlanceView: View {
     private func medicines() -> GlanceSection {
         var rows: [Row] = []
         var due = 0, taken = 0
-        for medication in medications where medication.schedule != .asNeeded && medication.isDue(on: Day.now) {
-            for minute in medication.times.sorted() {
+        for medication in medications where medication.schedule != .asNeeded && medication.isDue(on: Day.today) {
+            for minute in medication.dueTimes(on: Day.today).sorted() {
                 due += 1
-                let log = medication.log(at: minute, on: Day.now)
+                let log = medication.log(at: minute, on: Day.today)
                 let mark: Mark
                 let value: String
                 if let at = log?.takenAt {
@@ -382,8 +385,8 @@ struct TodayGlanceView: View {
         }
         var rows: [Row] = []
         let status: String
-        if let session = plan.session(on: Day.now) {
-            let done = plan.log(for: session, on: Day.now)?.done == true
+        if let session = plan.session(on: Day.today) {
+            let done = plan.log(for: session, on: Day.today)?.done == true
             status = done ? "Done" : "To do"
             rows.append(Row(id: "session", symbol: session.kind.symbol, title: session.title, value: "\(session.minutes) min · \(done ? "done" : "not started")", mark: done ? .done : .todo, open: .workoutSession(session.id, .now)))
         } else {
@@ -402,7 +405,7 @@ struct TodayGlanceView: View {
         for goal in goals where goal.kind == .goal {
             if let checkIn = goal.checkIn {
                 checkIns += 1
-                if let log = goal.log(on: Day.now) {
+                if let log = goal.log(on: Day.today) {
                     checkedIn += 1
                     let answer: String
                     switch checkIn {
@@ -415,13 +418,16 @@ struct TodayGlanceView: View {
                 }
                 continue
             }
-            // Followed from records.
+            // Followed from records. The watch's numbers only when they're this person's own: the samples aren't
+            // "Today: 7h 0m of sleep" (18 Dec), they say what the checks under them say.
+            let own = MetricsData.shared.isReal
+            let unread = own ? "Nothing read yet today" : "Needs Apple Health"
             let value: String? = switch goal.area {
-            case .sleep: "Today: \(hours(now.sleep)) of sleep"
-            case .restingHeartRate: "Today: \(Int(now.restingHeartRate)) bpm"
-            case .fatigue: goal.text.lowercased().contains("sleep") ? "Today: \(hours(now.sleep)) of sleep" : nil
+            case .sleep: own && now.sleep > 0 ? "Today: \(hours(now.sleep)) of sleep" : unread
+            case .restingHeartRate: own && now.restingHeartRate > 0 ? "Today: \(Int(now.restingHeartRate)) bpm" : unread
+            case .fatigue: goal.text.lowercased().contains("sleep") ? (own && now.sleep > 0 ? "Today: \(hours(now.sleep)) of sleep" : unread) : nil
             case .fatLoss, .weightGain, .bodyRecomposition, .leanBulking, .endurance, .cardio:
-                goal.text.lowercased().contains("steps") ? "Today: \(Int(now.steps).formatted()) steps" : nil
+                goal.text.lowercased().contains("steps") ? (own && now.steps > 0 ? "Today: \(Int(now.steps).formatted()) steps" : unread) : nil
             case .medicationTiming: "Follows your doses"
             case .symptoms, .labs: nil
             case .mind: goal.text.lowercased().contains("mood") ? MindCache.summary.today.map { "Today: \(MindStyle.words[min(max(Int($0.values.first ?? 3) - 1, 0), 4)].lowercased())" } ?? "Not logged today" : nil
@@ -446,20 +452,27 @@ struct TodayGlanceView: View {
             rows.append(Row(id: "no-goals", symbol: "target", title: "No goals yet", value: "Set goals and checks built from your Health Profile", open: .goals, filler: true))
         }
         let wentOff = rows.filter { $0.mark == .alert }.count
-        return GlanceSection(id: "goals", title: "Goals and checks", symbol: "target", tint: Theme.Card.prescriptions, status: wentOff > 0 ? "\(wentOff) check\(wentOff == 1 ? "" : "s") went off" : (checkIns == 0 ? "\(goals.count) set" : "\(checkedIn) of \(checkIns) checked in"), rows: rows)
+        return GlanceSection(id: "goals", title: "Goals and checks", symbol: "target", tint: Theme.Card.prescriptions, status: wentOff > 0 ? "\(wentOff) check\(wentOff == 1 ? "" : "s") went off" : (checkIns == 0 ? "\(goals.count) set" : "\(checkedIn) of \(checkIns) done"), rows: rows)
     }
 
     private func challengesSection() -> GlanceSection {
         let running = challenges.filter { $0.outcome == .active }
         var rows = running.map { challenge in
-            let logged = challenge.log(on: Day.now) != nil
+            let logged = challenge.log(on: Day.today) != nil
             return Row(id: "challenge-\(challenge.reminderID)", symbol: "flame.fill", title: challenge.title, value: "Day \(max(1, challenge.elapsedDays)) of \(challenge.goalDays) · \(challenge.streak)-day streak · \(logged ? "logged today" : "not logged yet")", mark: logged ? .done : .todo, open: .challenge(challenge))
+        }
+        // Ended, with a result nobody has opened yet: Personal Challenges still shows these under Active, so they're
+        // named here too (never "No challenge running" beside them).
+        let ended = challenges.filter { $0.outcome != .active && !$0.resultSeen }
+        rows += ended.map { challenge in
+            Row(id: "challenge-ended-\(challenge.reminderID)", symbol: "flag.checkered", title: challenge.title, value: "Ended · see your result", open: .challenge(challenge))
         }
         if rows.isEmpty {
             rows.append(Row(id: "no-challenge", symbol: "plus.circle", title: "No challenge running", value: "Start one and log it daily", open: .challenges, filler: true))
         }
-        let logged = running.filter { $0.log(on: Day.now) != nil }.count
-        return GlanceSection(id: "challenges", title: "Challenges", symbol: "flame.fill", tint: ChallengeStyle.accent(0), status: running.isEmpty ? "None running" : "\(logged) of \(running.count) logged", rows: rows)
+        let logged = running.filter { $0.log(on: Day.today) != nil }.count
+        let status = running.isEmpty ? (ended.isEmpty ? "None running" : "\(ended.count) ended") : "\(logged) of \(running.count) logged"
+        return GlanceSection(id: "challenges", title: "Challenges", symbol: "flame.fill", tint: ChallengeStyle.accent(0), status: status, rows: rows)
     }
 
     private func symptoms() -> GlanceSection {
@@ -489,7 +502,7 @@ struct TodayGlanceView: View {
         }
 
         let summary = RecordTrends.prescriptions(in: documents)
-        rows.append(Row(id: "running", symbol: "pills.fill", title: "\(summary.active.count) medicine\(summary.active.count == 1 ? "" : "s") prescribed now", value: summary.active.prefix(4).map(\.name).joined(separator: ", ").isEmpty ? "None running" : summary.active.prefix(4).map(\.name).joined(separator: ", "), open: .prescriptions, filler: summary.active.isEmpty))
+        rows.append(Row(id: "running", symbol: "pills.fill", title: "\(summary.active.count) prescribed now", value: summary.active.isEmpty ? "None running" : summary.active.prefix(4).map(\.name).joined(separator: ", ") + (summary.active.count > 4 ? " +\(summary.active.count - 4) more" : ""), open: .prescriptions, filler: summary.active.isEmpty))
         let week = calendar.date(byAdding: .day, value: 7, to: .now) ?? .now
         for rx in documents where rx.kind == .prescription {
             guard let end = rx.endDate, end > .now, end <= week else { continue }
@@ -548,7 +561,7 @@ struct TodayGlanceView: View {
     /// The reminders still to fire today, from the scheduled notifications.
     private func loadReminders() async {
         let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         var found: [Reminder] = []
         for request in requests {
             guard let trigger = request.trigger as? UNCalendarNotificationTrigger, let date = trigger.nextTriggerDate(), calendar.isDateInToday(date) else { continue }

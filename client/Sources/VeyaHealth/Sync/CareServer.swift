@@ -143,13 +143,13 @@ enum CareServer {
     }
 
     private static func payload(question: String, history: [CareSafety.Turn], profile: String?, topic: JSON?) -> JSON {
-        var body: JSON = ["question": String(question.prefix(2000))]
+        var body: JSON = ["question": CareSafety.clipped(question, to: 2000)]
         // Only when the phone says where it is: better the server says so than guesses.
         if let region = CareSafety.region { body["region"] = region }
         if let profile { body["profile"] = CareSafety.trimProfile(profile) }
         if let topic { body["topic"] = topic }
         // The last 20 turns, oldest first, as the schema wants them.
-        let turns = history.suffix(20).map { ["role": $0.fromCare ? "care" : "user", "text": String($0.text.prefix(4000))] }
+        let turns = history.suffix(20).map { ["role": $0.fromCare ? "care" : "user", "text": CareSafety.clipped($0.text, to: 4000)] }
         if !turns.isEmpty { body["history"] = turns }
         return body
     }
@@ -158,7 +158,7 @@ enum CareServer {
 
     /// `/v1/care/take`: a short take on one insight.
     static func take(on insight: String, profile: String?) async -> String? {
-        var body: JSON = ["topic": ["id": "insight", "title": String(insight.prefix(300)), "summary": String(insight.prefix(4000))]]
+        var body: JSON = ["topic": ["id": "insight", "title": CareSafety.clipped(insight, to: 300), "summary": CareSafety.clipped(insight, to: 4000)]]
         if let profile { body["profile"] = CareSafety.trimProfile(profile) }
         return await text("/v1/care/take", body, key: "take")
     }

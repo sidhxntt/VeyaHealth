@@ -113,7 +113,7 @@ struct TodayCardsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .skyBackground(.dusk, entrance: .none)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .onAppear {
             withAnimation { appeared = true }
         }

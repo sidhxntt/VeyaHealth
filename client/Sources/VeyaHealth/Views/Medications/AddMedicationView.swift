@@ -131,7 +131,7 @@ struct AddMedicationView: View {
             .animation(.snappy, value: canContinue)
         }
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .enableInjection()
     }
 
@@ -231,12 +231,14 @@ struct AddMedicationView: View {
             }
             PersonalMedicineTips(medicine: draft.name)
 
+            // Names to finish what's being typed, never a list of medicines to consider (7 Dec): nothing shows
+            // until a letter is typed.
             let matches = Self.picks.filter { name in
                 let typed = draft.name.trimmingCharacters(in: .whitespaces).lowercased()
-                return typed.isEmpty || (name.lowercased().hasPrefix(typed) && name.lowercased() != typed)
+                return !typed.isEmpty && name.lowercased().hasPrefix(typed) && name.lowercased() != typed
             }
             if !matches.isEmpty {
-                Text(draft.name.isEmpty ? "Common medicines" : "Suggestions")
+                Text("Suggestions")
                     .font(Typography.caption)
                     .opacity(0.8)
                     .padding(.top, 8)
@@ -249,14 +251,11 @@ struct AddMedicationView: View {
         .onAppear { nameFocused = true }
     }
 
-    /// Quick picks for the name step, filtered as you type.
-    /// Women-friendly puts the women's picks first.
-    private static var picks: [String] {
-        let person = UserProfile.current
-        let mine = (person.womensHealthEnabled ? PersonalMedicineTips.picks : []) + (person.mensHealthEnabled ? PersonalMedicineTips.menPicks : [])
-        return mine + common.filter { !mine.contains($0) }
-    }
-    private static let common = ["Metformin", "Atorvastatin", "Amlodipine", "Paracetamol", "Vitamin D3", "Cetirizine", "Pantoprazole", "Levothyroxine", "Ibuprofen", "Amoxicillin"]
+    /// Names that finish what's typed in the name step. The same for everyone: no medicines picked for a person's
+    /// sex or stage, which would read as suggestions to take them.
+    private static let picks = ["Metformin", "Atorvastatin", "Amlodipine", "Paracetamol", "Vitamin D3", "Cetirizine", "Pantoprazole",
+                                "Levothyroxine", "Ibuprofen", "Amoxicillin", "Folic acid", "Iron", "Calcium + D3", "Contraceptive pill",
+                                "Tamsulosin", "Finasteride", "Tadalafil", "Rosuvastatin"]
 
     private func symbol(for step: Step) -> String {
         switch step {
@@ -282,12 +281,18 @@ struct AddMedicationView: View {
                 draft.form = form
                 draft.unit = form.units.first ?? ""
                 if let unit = form.units.first, case let .number(_, _, start) = MedicineForm.amountInput(for: unit) {
-                    draft.amount = start
+                    draft.amount = Self.startAmount(start, unit: unit)
                 }
                 if !form.asksAboutFood { draft.food = nil }
                 advance()
             } label: { $0.title }
         }
+    }
+
+    /// A strength is never guessed: mg, mcg and g start empty, so nothing like "Atorvastatin 500 mg" is saved by
+    /// tapping through (18 Dec). A measure (ml, drops, puffs) keeps its usual start.
+    private static func startAmount(_ start: Double, unit: String) -> Double {
+        ["mg", "mcg", "g", "units"].contains(unit) ? 0 : start
     }
 
     private var amountStep: some View {
@@ -297,7 +302,7 @@ struct AddMedicationView: View {
                 if form.units.count > 1 {
                     FlowChips(form.units, selected: draft.unit) { unit in
                         draft.unit = unit
-                        if case let .number(_, _, start) = MedicineForm.amountInput(for: unit) { draft.amount = start }
+                        if case let .number(_, _, start) = MedicineForm.amountInput(for: unit) { draft.amount = Self.startAmount(start, unit: unit) }
                     } label: { $0 }
                 }
                 AmountField(amount: $draft.amount, unit: draft.unit)
@@ -582,9 +587,6 @@ struct AllergyWarning: View {
 /// any new medicine in pregnancy or while breastfeeding. See DESIGN.md › Women-friendly.
 struct PersonalMedicineTips: View {
     let medicine: String
-
-    static let picks = ["Folic acid", "Iron", "Calcium + D3", "Contraceptive pill"]
-    static let menPicks = ["Tamsulosin", "Finasteride", "Tadalafil", "Rosuvastatin"]
 
     private var tips: [(symbol: String, text: String, caution: Bool)] {
         let person = UserProfile.current

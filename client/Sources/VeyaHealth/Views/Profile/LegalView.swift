@@ -25,7 +25,7 @@ enum LegalDocument: String, Hashable, CaseIterable, Identifiable {
         }
     }
 
-    var updated: String { "17 November 2026" }
+    var updated: String { self == .disclaimer ? "7 December 2026" : "17 November 2026" }
 
     var summary: String {
         switch self {
@@ -62,8 +62,10 @@ enum LegalDocument: String, Hashable, CaseIterable, Identifiable {
             ]
         case .disclaimer:
             [
-                ("Not a doctor", "Care+ answers, health scores, connections, trends and suggested goals are general information based on your records. They can be wrong or incomplete."),
-                ("Medicines", "Never start, stop or change a medicine or dose because of something in Veya Health. Ask your doctor or pharmacist."),
+                ("Not a doctor", "Care+ answers, health scores, connections, trends, suggested goals and the health magazine are general information based on your records. They can be wrong or incomplete."),
+                ("Your health score", "The score counts how your own records connect. It isn't a diagnosis or a measure of how healthy you are, and a high score doesn't mean nothing needs attention. It's built only from what you've added, so it can't see what isn't in your records."),
+                ("When records disagree", "When two of your records point different ways, or nothing in them explains how you feel, Veya Health says so. It can't tell which is right. That's a question for your doctor."),
+                ("Medicines", "Veya Health never suggests a medicine, supplement or remedy to take. Never start, stop or change a medicine or dose because of something in Veya Health. Ask your doctor or pharmacist."),
                 ("Exercise", "Workout plans are general. Check with your doctor before starting a new exercise plan, especially with a health condition, and stop if anything hurts or you feel unwell."),
                 ("Food and calories", "Calories and nutrients are estimates, from USDA data, standard recipes, product labels or photos. Targets are general. If you have a condition such as diabetes, kidney disease or an eating disorder, agree your targets with your doctor or dietitian."),
                 ("Emergencies", "If you have chest pain, trouble breathing, fainting, confusion or any other urgent symptom, call your local emergency number right away."),
@@ -160,7 +162,7 @@ struct LegalView: View {
         }
         .skyBackground(.myHealth, entrance: .fade)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .enableInjection()
     }
 }

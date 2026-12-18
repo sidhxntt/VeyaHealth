@@ -114,6 +114,12 @@ class LLM(Protocol):
 
     async def see(self, system: str, prompt: str, image_b64: str, media_type: str, max_tokens: int = 2000) -> str: ...
 
+    async def see_pages(self, system: str, prompt: str, pages: list[tuple[str, str]], max_tokens: int = 2000) -> str: ...
+
+    async def research(
+        self, system: str, prompt: str, domains: list[str], max_searches: int = 8, max_tokens: int = 8000
+    ) -> tuple[str, set[str]]: ...
+
 
 # Models that take Anthropic's server-side fallback (`fallbacks: "default"`) on the Claude API: when the model
 # declines, Anthropic's recommended fallback model answers in the same call.
@@ -187,14 +193,73 @@ class AnthropicLLM:
         ]
         return self._text(await self._create(self._params(system, [{"role": "user", "content": content}], max_tokens)))
 
+    async def see_pages(self, system: str, prompt: str, pages: list[tuple[str, str]], max_tokens: int = 2000) -> str:
+        """One question about several pictures, in order (a prescription's pages): each is (base64, media type)."""
+        content: list[dict] = []
+        for number, (image_b64, media_type) in enumerate(pages, start=1):
+            if len(pages) > 1:
+                content.append({"type": "text", "text": f"Page {number}:"})
+            content.append({"type": "image", "source": {"type": "base64", "media_type": media_type, "data": image_b64}})
+        content.append({"type": "text", "text": prompt})
+        return self._text(await self._create(self._params(system, [{"role": "user", "content": content}], max_tokens)))
+
+    async def research(
+        self, system: str, prompt: str, domains: list[str], max_searches: int = 8, max_tokens: int = 8000
+    ) -> tuple[str, set[str]]:
+        """A question answered from the web: Anthropic's web search tool, only on `domains`. Returns the answer's
+        text and every address the searches returned, so the caller can keep only what was really found. A long
+        search that pauses (`pause_turn`) is carried on, up to three times. Slower than a chat answer: up to 170 s."""
+        params = self._params(system, [{"role": "user", "content": prompt}], max_tokens)
+        params["tools"] = [{"type": "web_search_20250305", "name": "web_search", "max_uses": max_searches, "allowed_domains": domains}]
+        params["timeout"] = 170
+        found: set[str] = set()
+        text = ""
+        for _ in range(4):
+            message = await self._create(params)
+            for block in message.content:
+                if block.type == "web_search_tool_result" and isinstance(block.content, list):
+                    found.update(result.url for result in block.content if getattr(result, "url", None))
+            text = self._text(message)
+            if message.stop_reason != "pause_turn":
+                break
+            params["messages"] = [*params["messages"], {"role": "assistant", "content": [b.model_dump() for b in message.content]}]
+        return text, found
+
     async def stream(self, system: str, messages: list[Message], max_tokens: int = 2000) -> AsyncIterator[str]:
         params = self._params(system, [{"role": m.role, "content": m.text} for m in messages], max_tokens)
         wrote = False
+        # Counted as it goes, not only at the end: an answer the person closes halfway is billed all the same, and
+        # must count against their day. The prompt's tokens are known from the first event; what's written is
+        # estimated (four characters a token) until the final count replaces the estimate.
+        meter = _meter.get()
+        counted_prompt = False
+        # What `message_start` said (input with cache, cache read, cache written), so the final usage can replace
+        # it: after a fallback mid-stream the final totals are the other model's.
+        started = (0, 0, 0)
+        estimated = 0
+        characters = 0
         try:
             async with self._client.beta.messages.stream(**params) as stream:
                 async for event in stream:
+                    if event.type == "message_start" and meter is not None and not counted_prompt:
+                        usage = getattr(getattr(event, "message", None), "usage", None)
+                        if usage is not None:
+                            cached = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
+                            written = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
+                            total = int(getattr(usage, "input_tokens", 0) or 0) + cached + written
+                            meter.input += total
+                            meter.cached += cached
+                            meter.written += written
+                            meter.calls += 1
+                            started = (total, cached, written)
+                            counted_prompt = True
                     if event.type == "text" and event.text:
                         wrote = True
+                        if meter is not None:
+                            characters += len(event.text)
+                            more = characters // 4 - estimated
+                            meter.output += more
+                            estimated += more
                         yield event.text
                 final = await stream.get_final_message()
         except anthropic.APIStatusError as error:
@@ -203,9 +268,23 @@ class AnthropicLLM:
         except anthropic.APIError as error:
             log.warning("anthropic stream failed: %s", type(error).__name__)
             raise LLMError("Model request failed") from None
-        _count(final.usage)
+        if meter is not None and counted_prompt:
+            usage = final.usage
+            cached = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
+            written = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
+            meter.input += int(getattr(usage, "input_tokens", 0) or 0) + cached + written - started[0]
+            meter.cached += cached - started[1]
+            meter.written += written - started[2]
+            meter.output += int(getattr(usage, "output_tokens", 0) or 0) - estimated
+        else:
+            if meter is not None:
+                meter.output -= estimated
+            _count(final.usage)
         if final.stop_reason == "refusal" and not wrote:
             raise LLMDeclined("The model declined")
+        if final.stop_reason == "max_tokens" and wrote:
+            log.warning("streamed reply hit max_tokens")
+            yield "\n\n(This answer ran out of room. Ask for the rest.)"
 
 
 class OfflineLLM:
@@ -227,6 +306,16 @@ class OfflineLLM:
     async def see(self, system: str, prompt: str, image_b64: str, media_type: str, max_tokens: int = 2000) -> str:
         # No eyes offline: nothing found, so the app asks the person to search instead.
         return "{}"
+
+    async def see_pages(self, system: str, prompt: str, pages: list[tuple[str, str]], max_tokens: int = 2000) -> str:
+        # No eyes offline: the prescription's text is read instead.
+        return "{}"
+
+    async def research(
+        self, system: str, prompt: str, domains: list[str], max_searches: int = 8, max_tokens: int = 8000
+    ) -> tuple[str, set[str]]:
+        # No web offline: nothing found, so no issue is written.
+        return "{}", set()
 
     async def stream(self, system: str, messages: list[Message], max_tokens: int = 2000) -> AsyncIterator[str]:
         text = await self.complete(system, messages, max_tokens)

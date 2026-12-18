@@ -194,7 +194,7 @@ Care+ answers on the phone when Apple's model is available and on the server oth
 | Follow-up questions ("what about the second one?") | The conversation so far is not sent, so each question is answered without the earlier turns. | Not handled |
 | Long Health Profile | Cut at 12,000 characters from the end, with no sign that anything was left out. | Not handled |
 | Sleep, steps and heart rate in the profile | These are sample numbers until Apple Health is connected, and Care+ can quote them as the person's own. | Not handled |
-| Two records that disagree (a good lab result and poor sleep) | Nothing tells Care+ to point out the conflict. | Not handled |
+| Two records that disagree (a good lab result and poor sleep) | Since 7 Dec: a rule works the conflict out (`labs-sleep`), the Health Profile shows it, and Care+ is given the same finding and told to explain it (`docs/profile-rules.md`, `docs/care-plus.md`). | Handled |
 | Advice that suggests a new medicine or a dose change | The prompts forbid it. Nothing checks the answer afterwards. | Partly |
 | Text inside a scanned document or a note that tries to instruct the model | Document text flows into the profile unfiltered. Not tested. | Not checked |
 | Too many questions (20 a minute, or the daily cap) | The server answers with a clear message. The app drops it and shows "Care+ couldn't answer just now". | Partly |
@@ -216,7 +216,7 @@ Two things here affect every person: the body numbers are not yet the person's o
 | Sleep, steps and resting heart rate | Sample numbers until Apple Health is connected (the open `healthkit` to-do). They feed the Health Profile, the score and the stories. | Not handled |
 | "High resting heart rate" check | Reads the same sample numbers, so an alert can fire on data that is not the person's. | Not handled |
 | Born before 1 January 1970 | The date of birth is stored as seconds since 1970 and anything at or below zero is treated as "not set". Everyone older than about 56 loses their age: no resting burn, no age-based screenings, an incomplete profile. | Not handled |
-| Signals that disagree | The score nets them out. No rule shows the disagreement. | Not handled |
+| Signals that disagree | Since 7 Dec: findings are read against each other (`Models/ProfileReconcile.swift`), and good findings can't cancel one that needs a look (`ScoreGuard`). What is still open is in `docs/profile-questions.md`. | Partly |
 | Checks while the app is closed | Checks run only when the app opens or comes back to the front, so an alert waits until then. | Not handled |
 | The same check on two phones | The list of fired checks is kept per phone, so both alert. | Not handled |
 | Days when the app was not opened | The score history fills in the missing days at the next open. | Handled |

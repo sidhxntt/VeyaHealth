@@ -40,6 +40,12 @@ struct MensHealthView: View {
         detailsJSON = copy.json
     }
 
+    /// The waist logged here or in the profile, or else the latest weigh-in's (Weight and Body keeps its own: it
+    /// showed 90 cm while this said "Measure it", 18 Dec).
+    private static func waist(_ summary: MensSummary) -> Double? {
+        summary.waistCm ?? FitnessCache.weights.last(where: { $0.waistCm != nil })?.waistCm
+    }
+
     var body: some View {
         let _ = profileWatch.stamp
         let summary = MensSummary.build(logs.map(\.snapshot), details: details)
@@ -99,7 +105,7 @@ struct MensHealthView: View {
         }
         .skyBackground(.metrics)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .sheet(item: $logging) { kind in
             MensLogSheet(kind: kind)
                 .presentationDetents([.large])
@@ -140,7 +146,7 @@ struct MensHealthView: View {
         if person.has(.highBloodPressure) || (summary.average.map { $0.systolic >= 140 || $0.diastolic >= 90 } ?? false) { out.append("Blood pressure") }
         if person.has(.diabetes) || person.has(.prediabetes) || high("hba1c") { out.append("Blood sugar") }
         if person.has(.highCholesterol) || high("ldl") { out.append("Cholesterol") }
-        if let waist = summary.waistCm, waist >= 94 { out.append("Waist") }
+        if let waist = Self.waist(summary), waist >= 94 { out.append("Waist") }
         if person.runs(.heartDisease) { out.append("Family history") }
         if person.details.activity == .sitting { out.append("Sitting a lot") }
         return out
@@ -169,8 +175,8 @@ struct MensHealthView: View {
                          band: summary.latest.map { MensSummary.band($0.systolic, $0.diastolic) },
                          empty: "Log it") { logging = .bloodPressure }
                     tile("Waist",
-                         value: summary.waistCm.map { "\(Int($0)) cm" },
-                         band: summary.waistCm.map { MensSummary.waistBand($0) },
+                         value: Self.waist(summary).map { "\(Int($0)) cm" },
+                         band: Self.waist(summary).map { MensSummary.waistBand($0) },
                          empty: "Measure it") { logging = .waist }
                 }
                 GridRow {

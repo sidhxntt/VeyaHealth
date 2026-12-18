@@ -53,6 +53,8 @@ final class SyncEngine {
     @ObservationIgnored private let api = APIClient.shared
     @ObservationIgnored private var context: ModelContext?
     @ObservationIgnored private var state = SyncState()
+    /// The watch samples were asked for again this launch (`MetricsData.needsSamples`): once is enough.
+    @ObservationIgnored private var askedForSamples = false
     /// Changes made here that the server hasn't taken yet, each stamped when it was made.
     @ObservationIgnored private var journal = SyncJournal.load()
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
@@ -113,6 +115,9 @@ final class SyncEngine {
     /// With no session, or one the server no longer accepts, it ends `.signedOut` and the app shows sign-in.
     func start(in context: ModelContext) async {
         guard phase != .loading, phase != .ready else { return }
+        // A sign-in that began in a view made on the store in memory the app has since moved off
+        // (`ModelStore.reopen`) opens the account on the file, never on that store.
+        let context = ModelStore.isRetired(context) ? ModelStore.shared.mainContext : context
         self.context = context
         guard api.isSignedIn else {
             phase = .signedOut
@@ -127,8 +132,13 @@ final class SyncEngine {
                 return
             }
             phase = .ready
-            watch()
-            if fromCopy { Task { await self.catchUp() } }
+            if mode == .paused {
+                // Running from memory: nothing is watched, journaled or sent this launch (`LaunchMode.paused`).
+                tellPaused()
+            } else {
+                watch()
+                if fromCopy { Task { await self.catchUp() } }
+            }
         } catch let error as APIError where error.isUnauthorized {
             Log.auth.info("Saved session refused; signing out")
             api.forget()
@@ -149,6 +159,10 @@ final class SyncEngine {
         checkStorage()
         await api.checkAppleCredential()
         guard phase == .ready else { return }
+        guard mode.syncs else {
+            tellPaused()
+            return
+        }
         pushTask?.cancel()
         await sync(pull: Self.pullDue(lastPull: pulledAt))
     }
@@ -220,7 +234,7 @@ final class SyncEngine {
     /// "Delete all my data", keeping the account: a tombstone for every record, made now (the caller then removes
     /// everything here, and clearing the profile and settings keys removes them from the account too).
     func markEverythingDeleted(in context: ModelContext) {
-        let now = Date.now
+        let now = Day.now
         let here = SyncRecords.all(in: context).keys
         for key in Set(state.sent.keys).union(here) where !Self.isDefaultsRecord(key) {
             journal.deleted(key, at: now, wasSent: state.sent[key] != nil)
@@ -242,6 +256,112 @@ final class SyncEngine {
         phase = .signedOut
         // Nothing about the person shows on a signed-out phone; signing in again schedules the reminders again.
         LocalNotifications.removeAll()
+    }
+
+    /// What opening the signed-in account would do to a copy kept on this iPhone (`endedElsewhere`).
+    enum KeptCopy: Equatable {
+        case proceed
+        /// Another account is signing in, and `unsent` changes kept here for the old one would be removed by `load`.
+        case wouldRemove(unsent: Int)
+
+        /// `kept`: the account this iPhone's copy belongs to. `signingIn`: the account that just signed in, and
+        /// `merged` the accounts merged into it (their changes belong to it, so `load` keeps them). Pure, for the tests.
+        static func check(kept: String?, signingIn: String?, merged: [String] = [], unsent: Int) -> KeptCopy {
+            guard let kept, let signingIn, unsent > 0, kept != signingIn, !merged.contains(kept) else { return .proceed }
+            return .wouldRemove(unsent: unsent)
+        }
+    }
+
+    /// Checked after signing in and before `start`: a different account opening here clears this iPhone's copy,
+    /// unsent changes and all (signed in with Google when the kept account was Apple's, say).
+    var keptCopy: KeptCopy {
+        guard phase != .loading, phase != .ready else { return .proceed }
+        return KeptCopy.check(kept: SyncState.load()?.userID, signingIn: api.userID, merged: api.mergedIDs, unsent: journal.count)
+    }
+
+    /// What sync does this launch, by how the store opened (`ModelStore.opening`).
+    enum LaunchMode: Equatable {
+        /// Syncs as usual.
+        case normal
+        /// The store was damaged and started again: the journal's records went with it (dropped), and everything is
+        /// pulled from the start.
+        case refill
+        /// The store couldn't be read just now, and this launch runs from memory with its file untouched. Nothing
+        /// syncs: no push, no pull, no launch scan, no journaling. The journal's unsent changes are about records in
+        /// that file, and the empty store in memory isn't this iPhone's copy (every record would look missing).
+        case paused
+
+        init(_ opening: ModelStore.Opening) {
+            switch opening {
+            case .normal: self = .normal
+            case .reset: self = .refill
+            case .temporary: self = .paused
+            }
+        }
+
+        /// Pushes, pulls, the launch scan and the journal run.
+        var syncs: Bool { self != .paused }
+    }
+
+    private var mode: LaunchMode { LaunchMode(ModelStore.opening) }
+
+    /// Opening the account's saved state: a refill pulls from the start and drops the journal's records (the
+    /// profile and settings keys stay); otherwise both are left as they are. Returns whether the journal changed.
+    /// Pure, for the tests.
+    static func prepare(_ state: inout SyncState, _ journal: inout SyncJournal, for mode: LaunchMode) -> Bool {
+        guard mode == .refill else { return false }
+        state.cursor = 0
+        journal.dropRecords()
+        return true
+    }
+
+    /// Records the server has (`sent`) that are missing `here` with no change waiting: pulled again, never deleted
+    /// on the server. None when paused: the store in memory is empty, not this iPhone's copy. Pure, for the tests.
+    static func missingHere(sent: [String: String], here: [String: String], journal: SyncJournal, mode: LaunchMode) -> [String] {
+        guard mode.syncs else { return [] }
+        return sent.keys.filter { here[$0] == nil && journal.entry($0) == nil && !isDefaultsRecord($0) }
+    }
+
+    /// Opening another account needs a store to fill, and this launch is running from memory.
+    struct StoreUnavailable: LocalizedError {
+        var errorDescription: String? {
+            "Veya Health couldn\u{2019}t open its data just now. Close the app and open it again, then sign in."
+        }
+    }
+
+    /// A launch running from memory (`LaunchMode.paused`): said when the account opens and on every return.
+    private func tellPaused() {
+        Toasts.shared.error("Couldn\u{2019}t open your data just now",
+                            "Changes you make won\u{2019}t be kept until you close Veya Health and open it again.", id: "store-paused")
+    }
+
+    /// The store's file opened after this launch ran from memory (`ModelStore.reopen`, on the main actor, before
+    /// the app's views are made again on it). The account was opened on the store in memory: it's closed here, and
+    /// the rebuilt app opens it again on the file (`start`), which watches, reconciles and syncs as at any launch.
+    /// Nothing from memory goes up: nothing was journaled while paused, and the context in memory is let go of
+    /// before any sync can run again (each one checks `phase` and `context`). The journal and the saved state are
+    /// the file's, untouched, so they're kept.
+    func storeReopened() {
+        let failed = if case .failed = phase { true } else { false }
+        pushTask?.cancel()
+        stopWatching()
+        context = nil
+        pulledAt = nil
+        reconciled = false
+        held = []
+        seenKeys = [:]
+        phase = .signedOut
+        Toasts.shared.remove("store-paused")
+        // Paused, opening fails only for want of a store to fill (`StoreUnavailable`): that toast is out of date.
+        if failed { Toasts.shared.remove("signin") }
+    }
+
+    /// Ends a sign-in that hasn't opened (`keptCopy` asked, and the person went back), leaving this iPhone's copy
+    /// as it is for the account it belongs to.
+    func cancelSignIn() async {
+        guard phase != .loading, phase != .ready else { return }
+        Log.auth.info("Sign-in to another account cancelled; keeping this iPhone's copy")
+        await api.signOut(deviceToken: nil)
     }
 
     static func describe(_ error: Error) -> String {
@@ -356,21 +476,23 @@ final class SyncEngine {
         let mergedHere = saved?.userID.map(api.mergedIDs.contains) ?? false
         if let saved, sameAccount || mergedHere {
             state = saved
+            // Running from memory, the store's file untouched: the saved state and the journal stay exactly as they
+            // are (nothing dropped, nothing pulled, nothing saved), for the next launch to sync against the file.
+            if mode == .paused { return true }
             if state.lastSync == nil { state.lastSync = SyncState.savedAt }
             if mergedHere {
                 Log.sync.info("This iPhone's account was merged into this one: keeping its changes, pulling everything")
                 state.userID = userID
                 state.cursor = 0
             }
-            if ModelStore.wasReset {
-                // The store had to be started again: pull everything (nothing is deleted on the server for it).
-                state.cursor = 0
-                journal.dropRecords()
-                saveJournal()
-            }
+            // The store had to be started again: pull everything (nothing is deleted on the server for it).
+            if Self.prepare(&state, &journal, for: mode) { saveJournal() }
             saveState()
             if saved.cursor > 0 { return true }
         } else {
+            // Another account (or none) needs a store to fill: not in a launch running from memory, whose file
+            // (and the other account's unsent changes in it) is left as it is.
+            guard mode != .paused else { throw StoreUnavailable() }
             // Another account (or none) was on this device: start from its records only.
             clearLocal(keepSession: true)
             state = SyncState(userID: userID)
@@ -397,7 +519,15 @@ final class SyncEngine {
     }
 
     private func pull(in context: ModelContext) async throws {
+        // The demo account's watch samples, when they're gone or only partly here: those two kinds from the start
+        // (the same pull a newly learned kind gets). Once a launch, so an account with none isn't asked each time.
+        let samples = !askedForSamples && MetricsData.shared.needsSamples
+        if samples {
+            askedForSamples = true
+            state.unknownKinds.formUnion(["metric_day", "metrics"])
+        }
         try await pullLearnedKinds(in: context)
+        if samples { MetricsData.shared.samplesAsked() }
         var changes: [JSON] = []
         var since = state.cursor
         while true {
@@ -500,11 +630,23 @@ final class SyncEngine {
 
     // MARK: - Watch
 
+    /// Where watching the profile and settings starts: what the server last had, when known, so a key changed
+    /// while nothing was watching shows as a change; otherwise what's here now.
+    nonisolated static func watchFrom(server: [String: String]?, here: [String: String]) -> [String: String] {
+        if let server, !server.isEmpty { return server }
+        return here
+    }
+
     private func watch() {
         guard observers.isEmpty else { return }
         for kind in [SyncKind.profile, .setting] {
-            seenKeys[Self.key(kind, SyncDefaults.id)] = SyncDefaults.prints(SyncDefaults.values(for: kind))
+            let record = Self.key(kind, SyncDefaults.id)
+            // From what the server last had, not from what's here now: a key changed while nothing was watching (a
+            // launch run from memory, `LaunchMode.paused`, or the app closed before it was journaled) is then
+            // journaled below like any other change.
+            seenKeys[record] = Self.watchFrom(server: state.keyPrints[record], here: SyncDefaults.prints(SyncDefaults.values(for: kind)))
         }
+        journalKeys()
         let center = NotificationCenter.default
         // Each change is stamped as it's saved: before the save, while a deleted record can still be read.
         observers.append(center.addObserver(forName: ModelContext.willSave, object: nil, queue: nil) { [weak self] note in
@@ -538,35 +680,31 @@ final class SyncEngine {
     /// Writes this save's changes to the journal, each stamped now: what was inserted or changed (unless it's back
     /// to what the server has, as after a pull) and what was deleted, with the logs a deletion takes along.
     private func journalChanges(in context: ModelContext) {
-        guard phase == .ready else { return }
-        let now = Date.now
-        var touched = false
-        for model in context.insertedModelsArray + context.changedModelsArray {
-            guard let item = SyncRecords.item(for: model) else { continue }
-            let key = Self.key(item.kind, item.id)
-            if state.sent[key] == SyncRecords.fingerprint(item.payload) {
-                if journal.entry(key) != nil { journal.drop(key) }
-            } else {
-                journal.changed(key, at: now)
-            }
-            touched = true
-        }
-        for model in context.deletedModelsArray {
-            guard let item = SyncRecords.item(for: model) else { continue }
-            for key in [Self.key(item.kind, item.id)] + SyncRecords.cascade(of: model) {
-                journal.deleted(key, at: now, wasSent: state.sent[key] != nil)
-            }
-            touched = true
-        }
-        if touched { saveJournal() }
+        // A late save into the store in memory the app has moved off (`ModelStore.reopen`) isn't this iPhone's copy.
+        guard phase == .ready, mode.syncs, !ModelStore.isRetired(context) else { return }
+        // By the server-checked clock (`Day.now`): a phone whose clock was set back would otherwise stamp its
+        // changes older than the server's copy, and every edit would be undone as "a newer copy".
+        if journal.record(SyncJournal.Changes(of: context), at: Day.now, sent: state.sent) { saveJournal() }
+    }
+
+    /// A save made while sync isn't watching: Taken or Skip on a dose reminder, in a launch in the background
+    /// (`MedicationReminders.respond`). Its changes go into the journal stamped `date`, the time of the tap, so the
+    /// next sync sends them with that time and not the last sync's (which an older change from another phone would
+    /// beat). While sync is watching, the save was journaled as it happened (`journalChanges`).
+    func journalSave(_ changes: SyncJournal.Changes, at date: Date) {
+        // Running from memory: that save isn't in the store's file, so it isn't a change to send.
+        guard phase != .ready, mode.syncs, !changes.isEmpty else { return }
+        // Not opened this launch: what the server has is in the saved state.
+        let sent = state.userID == nil ? SyncState.load()?.sent ?? [:] : state.sent
+        if journal.record(changes, at: date, sent: sent) { saveJournal() }
     }
 
     /// Stamps each profile or settings key that changed since last seen. Returns whether any did.
     @discardableResult
     private func journalKeys() -> Bool {
         // Before the account's copy is here (a fresh install, a new phone), empty values aren't changes.
-        guard phase == .ready, state.pulledOnce else { return false }
-        let now = Date.now
+        guard phase == .ready, mode.syncs, state.pulledOnce else { return false }
+        let now = Day.now
         var changed = false
         for kind in [SyncKind.profile, .setting] {
             let record = Self.key(kind, SyncDefaults.id)
@@ -618,8 +756,9 @@ final class SyncEngine {
 
     /// One at a time; a change mid-sync queues another round.
     private func sync(pull shouldPull: Bool) async {
-        // Too old for the backend (AppConfig): changes stay here and go up once the app is updated.
-        guard phase == .ready, let context, !AppConfig.shared.updateRequired else { return }
+        // Too old for the backend (AppConfig): changes stay here and go up once the app is updated. Running from
+        // memory (`LaunchMode.paused`): nothing goes either way, so the empty store isn't sent as this iPhone's copy.
+        guard phase == .ready, mode.syncs, let context, !AppConfig.shared.updateRequired else { return }
         if busy {
             again = true
             if shouldPull { againPull = true }
@@ -836,16 +975,25 @@ final class SyncEngine {
     /// or saved some other way) and journals them. A record the server has that's missing here is never deleted on
     /// the server for that: everything is pulled again instead, which fills it back in.
     private func reconcile(in context: ModelContext) async {
-        // Only against the account's copy: before the first pull, everything here would look changed.
-        guard state.pulledOnce else { return }
+        // Only against the account's copy: before the first pull, everything here would look changed; running from
+        // memory, every record would look missing.
+        guard state.pulledOnce, mode.syncs else { return }
         reconciled = true
-        let prints = await SyncScanner(modelContainer: context.container).fingerprints()
+        let scanner = SyncScanner(modelContainer: context.container)
+        // Fields kept for a newer app that this version now writes itself (it was updated): taken in first, so
+        // they go up as they are and not as the new property's default (SyncUnknown).
+        let learned = await scanner.learned()
+        for key in learned {
+            if let (kind, id) = Self.split(key) { SyncRecords.adoptLearned(kind, id, in: context) }
+        }
+        if !learned.isEmpty { saveContext(context) }
+        let prints = await scanner.fingerprints()
         // When those changes were made isn't known: after the last sync, so a newer edit from another device wins.
         let stamp = state.lastSync ?? SyncState.savedAt ?? .now
         for (key, print) in prints where state.sent[key] != print && journal.entry(key) == nil {
             journal.changed(key, at: stamp)
         }
-        let missing = state.sent.keys.filter { prints[$0] == nil && journal.entry($0) == nil && !Self.isDefaultsRecord($0) }
+        let missing = Self.missingHere(sent: state.sent, here: prints, journal: journal, mode: mode)
         if !missing.isEmpty {
             Log.sync.notice("\(missing.count, privacy: .public) record(s) the server has are missing here: pulling everything again, deleting nothing")
             for key in missing { state.sent[key] = nil }
@@ -949,29 +1097,46 @@ final class SyncEngine {
 
     // MARK: - Document pages
 
-    /// Each page is its own upload, named "<fileID>-<page>" and sent with its document (`group`), its place and the
-    /// page count, so the server reads a document's pages together and any device can fetch them. The server reads
+    /// Each page is its own upload, named "<fileID>-<page>" and sent with its document (`group`), its place, the
+    /// page count and (a page from a PDF) its own text, so the server reads a document's pages together and any device can fetch them. The server reads
     /// only documents this iPhone couldn't (`awaitingServer`); the others are just kept there, never read again.
     private func uploadPages(in context: ModelContext) async -> Int {
-        let documents = (try? context.fetch(FetchDescriptor<MedicalDocument>())) ?? []
+        let fetched = try? context.fetch(FetchDescriptor<MedicalDocument>())
+        let documents = fetched ?? []
+        // A page is deleted on the server only when this iPhone can say which documents it has: never when that
+        // read failed, and never before the first pull after the store was started again (an empty store isn't
+        // "every document deleted").
+        let canDelete = fetched != nil && !(ModelStore.wasReset && pulledAt == nil)
         var failures = 0
         var wanted: Set<String> = []
         for document in documents where !document.isProcessing {
+            let firstID = "\(document.fileID.uuidString)-0"
+            let hadFirst = state.pages[firstID] != nil
+            var sentLate = false
             for index in 0..<document.pageCount {
                 let clientID = "\(document.fileID.uuidString)-\(index)"
                 wanted.insert(clientID)
                 guard state.pages[clientID] == nil, let data = DocumentStore.pageData(for: document.fileID, index: index) else { continue }
                 do {
-                    if let id = try await uploadPage(data, index: index, of: document, read: document.awaitingServer) { state.pages[clientID] = id }
+                    if let id = try await uploadPage(data, index: index, of: document, read: document.awaitingServer) {
+                        state.pages[clientID] = id
+                        if index > 0, hadFirst { sentLate = true }
+                    }
                 } catch {
                     Log.sync.notice("Page upload failed: \(Self.summary(error), privacy: .public)")
                     noteFailure(error)
                     failures += 1
                 }
             }
+            // A page that went up after the server had read the document: the server reads it again with that
+            // page, and this iPhone waits for that reading (`collectReadings`) unless its values were set by hand.
+            if sentLate, !document.awaitingServer, !document.valuesEdited, let first = state.pages[firstID],
+               let row = try? await api.send("GET", "/v1/documents/\(first)"), (row["status"] as? String) == "processing" {
+                document.awaitingServer = true
+            }
         }
         // Pages of documents deleted here.
-        for (clientID, serverID) in state.pages where !wanted.contains(clientID) {
+        for (clientID, serverID) in state.pages where canDelete && !wanted.contains(clientID) {
             let fileID = String(clientID.prefix(36))
             guard !documents.contains(where: { $0.fileID.uuidString == fileID }) else { continue }
             let what = "DELETE /v1/documents/\(serverID)"
@@ -1010,11 +1175,16 @@ final class SyncEngine {
         guard AppConfig.shared.documentReading else { return .off }
         guard phase == .ready else { return .waiting }
         let fileID = document.fileID
+        // The first page went up just now: a "failed" that follows is this reading's own, not an old one to try again.
+        var sentFirst = false
         for index in 0..<document.pageCount {
             let clientID = "\(fileID.uuidString)-\(index)"
             guard state.pages[clientID] == nil, let data = DocumentStore.pageData(for: fileID, index: index) else { continue }
             do {
-                if let id = try await uploadPage(data, index: index, of: document, read: true) { state.pages[clientID] = id }
+                if let id = try await uploadPage(data, index: index, of: document, read: true) {
+                    state.pages[clientID] = id
+                    if index == 0 { sentFirst = true }
+                }
             } catch let error as APIError where index == 0 && (400..<500).contains(error.status) && ![401, 408, 409, 429].contains(error.status) {
                 state.save()
                 return .failed(error.message)
@@ -1031,7 +1201,7 @@ final class SyncEngine {
             switch row["status"] as? String {
             case "ready":
                 return (row["extracted"] as? JSON).map(ServerReading.read) ?? .failed(DocumentProcessor.unreadable)
-            case "failed" where asked:
+            case "failed" where asked || sentFirst:
                 return .failed(row["error"] as? String ?? DocumentProcessor.unreadable)
             case "failed", "stored":
                 // Kept without being read, or read before and failed (Try again): read it now, once.
@@ -1093,10 +1263,12 @@ final class SyncEngine {
     private func uploadPage(_ data: Data, index: Int, of document: MedicalDocument, read: Bool) async throws -> String? {
         let clientID = "\(document.fileID.uuidString)-\(index)"
         let what = "POST /v1/documents \(clientID)"
-        let fields = [
+        var fields = [
             "kind": document.kind.serverKind, "client_id": clientID, "group": document.fileID.uuidString,
             "page": String(index), "page_count": String(document.pageCount), "read": read ? "true" : "false",
         ]
+        // A page drawn from a PDF goes with that page's own text, which the server reads instead of guessing by OCR.
+        if let text = DocumentStore.pageText(for: document.fileID, index: index) { fields["text"] = String(text.prefix(60_000)) }
         do {
             let reply = try await api.upload("/v1/documents", fields: fields, file: data, filename: "page-\(index).jpg",
                                              mimeType: "image/jpeg", idempotencyKey: state.keys.key(for: what))
@@ -1123,7 +1295,8 @@ final class SyncEngine {
         let missing = documents.filter { document in
             (0..<document.pageCount).contains { !DocumentStore.hasPage(for: document.fileID, index: $0) }
         }
-        if !missing.isEmpty || state.pages.isEmpty, let rows = try? await api.list("/v1/documents") {
+        // Brief: only each page's id is needed here, never its reading (which the server would decrypt, for every page).
+        if !missing.isEmpty || state.pages.isEmpty, let rows = try? await api.list("/v1/documents?brief=true") {
             for row in rows {
                 if let clientID = row["client_id"] as? String, let id = row["id"] as? String { state.pages[clientID] = id }
             }
@@ -1150,6 +1323,9 @@ final class SyncEngine {
         CareTakes.shared.clear()
         SyncState.delete()
         SyncJournal.delete()
+        ModelStore.removeRecovered()
+        // Running from memory: the records are in the file this launch couldn't read, so it goes too.
+        ModelStore.removeUnopened()
         state = SyncState(userID: keepSession ? api.userID : nil)
         journal = SyncJournal()
         held = []

@@ -4,14 +4,14 @@ import SwiftUI
 
 /// "Build Your Workout Plan": a guided form in the goal's colour, one question at
 /// a time (goal, level, days, time, equipment, what you enjoy, what to work
-/// around), with what the plan takes from the Health Profile underneath. Builds
+/// around, how to split the strength days), with what the plan takes from the Health Profile underneath. Builds
 /// (or rebuilds) the plan with `WorkoutPlanner`. See DESIGN.md › Personal Workout Plans.
 struct WorkoutSetupView: View {
     /// On a photograph (DESIGN.md › Home › On the photograph): its light for the words, its glass.
     @Environment(\.photoTheme) private var photoTheme
     var onDone: () -> Void = {}
 
-    private enum Step: Hashable, CaseIterable { case goal, level, days, minutes, equipment, likes, limits, review }
+    private enum Step: Hashable, CaseIterable { case goal, level, days, minutes, equipment, likes, limits, split, review }
 
     @ObserveInjection private var inject
     @Environment(\.dismiss) private var dismiss
@@ -52,6 +52,7 @@ struct WorkoutSetupView: View {
         switch step {
         case .days: "Pick at least one day."
         case .likes: "Pick at least one thing you like doing."
+        case .split: answered.contains(.split) ? "\(chosenSplit.title) doesn't fit your days any more. Pick another split." : "Pick a split to go on."
         default: "Pick an answer to go on."
         }
     }
@@ -61,6 +62,7 @@ struct WorkoutSetupView: View {
         case .days: !answers.days.isEmpty
         case .likes: !answers.likes.isEmpty
         case .goal, .level, .minutes, .equipment, .limits: answered.contains(step)
+        case .split: answered.contains(.split) && WorkoutPlanner.fit(chosenSplit, answers: answers, context: profile) != nil
         case .review: true
         }
     }
@@ -139,7 +141,7 @@ struct WorkoutSetupView: View {
             .animation(.snappy, value: step)
         }
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .onAppear(perform: start)
         .enableInjection()
     }
@@ -181,6 +183,7 @@ struct WorkoutSetupView: View {
                 case .equipment: equipmentStep
                 case .likes: likesStep
                 case .limits: limitsStep
+                case .split: splitStep
                 case .review: reviewStep
                 }
             }
@@ -274,7 +277,7 @@ struct WorkoutSetupView: View {
     private var minutesStep: some View {
         VStack(alignment: .leading, spacing: 10) {
             question("How long per session?", "Warm-up and cool-down included.")
-            FlowChips([20, 30, 45, 60], selected: answered.contains(.minutes) ? answers.minutes : nil) { minutes in
+            FlowChips([20, 30, 45, 60, 75, 90, 120], selected: answered.contains(.minutes) ? answers.minutes : nil) { minutes in
                 answers.minutes = minutes
                 answered.insert(.minutes)
                 advance()
@@ -332,6 +335,77 @@ struct WorkoutSetupView: View {
         }
     }
 
+    /// The split picked (a plan from before splits is full body).
+    private var chosenSplit: WorkoutSplit { answers.split ?? .fullBody }
+
+    /// How the strength days divide the body: every split, with what its days train. The one that suits the days,
+    /// level and goal is marked Recommended (and why is said under the question); one that needs more strength days
+    /// than the week has says so, and a tap on it explains instead of picking it.
+    private var splitStep: some View {
+        let recommended = WorkoutPlanner.recommendedSplit(answers, context: profile)
+        return VStack(alignment: .leading, spacing: 10) {
+            question("How should your strength days be split?",
+                     "Recommended: \(recommended.title). \(WorkoutPlanner.recommendation(answers, context: profile))")
+            ForEach(WorkoutSplit.allCases) { split in
+                splitOption(split, recommended: split == recommended)
+            }
+        }
+    }
+
+    private func splitOption(_ split: WorkoutSplit, recommended: Bool) -> some View {
+        let fit = WorkoutPlanner.fit(split, answers: answers, context: profile)
+        let selected = fit != nil && answered.contains(.split) && chosenSplit == split
+        let ink: Color = selected ? (photoTheme?.deep ?? tint.base) : .white
+        let strength = WorkoutPlanner.fit(.fullBody, answers: answers, context: profile)?.strengthDays ?? 0
+        return Button {
+            answers.split = split
+            answered.insert(.split)
+            advance()
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(split.title)
+                        .font(Typography.subtext)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    if recommended {
+                        Text("Recommended")
+                            .font(Typography.caption)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(ink.opacity(0.16), in: Capsule())
+                            .fixedSize()
+                    }
+                }
+                Text(split.detail)
+                    .font(Typography.caption)
+                    .opacity(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
+                if fit == nil {
+                    Text("Needs \(split.strengthDays) strength days a week; yours has room for \(strength).")
+                        .font(Typography.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if let fit, fit.fromCardio + fit.fromMobility > 0 {
+                    Text([fit.fromCardio == 0 ? nil : fit.fromCardio == 1 ? "One cardio day becomes a strength day." : "\(fit.fromCardio) cardio days become strength days.",
+                          fit.fromMobility == 0 ? nil : "Your mobility day becomes a strength day."].compactMap { $0 }.joined(separator: " "))
+                        .font(Typography.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .foregroundStyle(ink)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 13)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(selected ? (photoTheme?.cream ?? Color.white) : Color.white.opacity(photoTheme == nil ? 0.18 : 0.1),
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(CardButtonStyle())
+        .opacity(fit == nil ? 0.5 : 1)
+        .missingInput(fit == nil ? "\(split.title) needs \(split.strengthDays) strength days a week. Pick more days, or another split." : nil)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityHint(recommended ? "Recommended" : "")
+    }
+
     private var reviewStep: some View {
         let preview = WorkoutPlanner.build(answers, context: profile)
         return VStack(alignment: .leading, spacing: 14) {
@@ -349,9 +423,18 @@ struct WorkoutSetupView: View {
                             .frame(width: 34, alignment: .leading)
                         Image(systemName: session.kind.symbol)
                             .font(Typography.caption)
-                        Text(session.title)
-                            .font(Typography.subtext)
-                            .fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(session.title)
+                                .font(Typography.subtext)
+                                .fixedSize(horizontal: false, vertical: true)
+                            // A strength day says what it trains: "Chest · shoulders · triceps".
+                            if session.kind == .strength {
+                                Text(session.focus)
+                                    .font(Typography.caption)
+                                    .opacity(0.8)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
                     }
                 }
             }
@@ -390,6 +473,7 @@ struct WorkoutSetupView: View {
         case .equipment: "dumbbell.fill"
         case .likes: "heart.fill"
         case .limits: "bandage.fill"
+        case .split: "rectangle.split.3x1"
         case .review: "sparkles"
         }
     }

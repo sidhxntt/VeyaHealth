@@ -73,9 +73,21 @@ struct BlurContexts: View {
                 )
                 ZStack(alignment: .topLeading) {
                     // A tap anywhere off the lights lets the held one go, back to its name (5 Dec).
+                    // But a second tap where the held light was before it came to the middle is the "tap again to open"
+                    // it asks for, not a tap off it (18 Dec: the same spot twice closed it instead of opening it).
                     Color.clear
                         .contentShape(Rectangle())
-                        .onTapGesture { if let held { press(held, letGoOnly: true) } }
+                        .gesture(SpatialTapGesture().onEnded { tap in
+                            guard let held else { return }
+                            if onOpen != nil, lights.indices.contains(held) {
+                                let home = lights[held]
+                                if hypot(Double(tap.location.x) - home.x, Double(tap.location.y) - home.y) <= max(44, home.d / 2) {
+                                    press(held)
+                                    return
+                                }
+                            }
+                            press(held, letGoOnly: true)
+                        })
                         .accessibilityHidden(true)
                     ForEach(Array(lights.enumerated()), id: \.element.item.id) { i, light in
                         let pose = poses.indices.contains(i) ? poses[i] : BlurContextsMotion.Pose(x: light.x, y: light.y, s: 1, o: 1)

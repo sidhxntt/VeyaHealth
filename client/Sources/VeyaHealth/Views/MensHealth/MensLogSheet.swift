@@ -93,7 +93,7 @@ struct MensLogSheet: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .skyBackground(.metrics, entrance: .zoom)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .onAppear {
             guard !loaded else { return }
             loaded = true

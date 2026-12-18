@@ -7,6 +7,8 @@ import SwiftData
 final class MedicalDocument {
     /// Its id on the server and on every other device (see SyncEngine).
     var syncID: String = UUID().uuidString
+    /// A newer app's fields from the last pull, kept to send back (SyncRecords › SyncUnknown).
+    var syncUnknown: String = ""
     var fileID: UUID
     var kindID: String
     var sourceID: String
@@ -52,6 +54,9 @@ final class MedicalDocument {
     var valuesEdited: Bool = false
     /// SHA-256 of the pages as saved, to spot the same file added twice.
     var contentHash: String = ""
+    /// Lab reports: results that are words, not numbers ("Non reactive", "Negative"), JSON-encoded `[LabFinding]`.
+    /// Kept apart from `results`, which are numbers for trends.
+    var findingsJSON: String = ""
 
     init(kind: DocumentKind, source: DocumentSource, pageCount: Int, createdAt: Date = .now) {
         self.fileID = UUID()
@@ -89,6 +94,8 @@ final class MedicalDocument {
         if awaitingServer { return "Still being read" }
         if isSomeoneElse { return "Someone else's · not in your trends" }
         if isCopy { return "A copy · counted once" }
+        let unsure = items.filter(\.unsure).count
+        if unsure > 0 { return unsure == 1 ? "Check 1 medicine" : "Check \(unsure) medicines" }
         return nil
     }
 
@@ -110,12 +117,17 @@ final class MedicalDocument {
         set { itemsJSON = (try? String(data: JSONEncoder().encode(newValue), encoding: .utf8)) ?? "" }
     }
 
+    var findings: [LabFinding] {
+        get { (try? JSONDecoder().decode([LabFinding].self, from: Data(findingsJSON.utf8))) ?? [] }
+        set { findingsJSON = newValue.isEmpty ? "" : (try? String(data: JSONEncoder().encode(newValue), encoding: .utf8)) ?? "" }
+    }
+
     /// For prescriptions: the day the longest-running item ends (counted from the prescription's date), or nil if
     /// any is ongoing.
     var endDate: Date? {
         let lengths = items.map(\.days)
         guard !lengths.isEmpty, !lengths.contains(where: { $0 == nil }) else { return nil }
-        return Calendar.current.date(byAdding: .day, value: lengths.compactMap { $0 }.max() ?? 0, to: createdAt)
+        return Day.calendar.date(byAdding: .day, value: lengths.compactMap { $0 }.max() ?? 0, to: createdAt)
     }
 }
 
@@ -134,7 +146,8 @@ extension MedicalDocument {
     var syncFields: JSON {
         ["addedAt": addedAt.map(WireDate.string) ?? NSNull(), "dateSourceID": dateSourceID, "issuer": issuer,
          "isSomeoneElse": isSomeoneElse, "duplicateOf": duplicateOf, "countsAnyway": countsAnyway, "readFailure": readFailure,
-         "awaitingServer": awaitingServer, "readingNote": readingNote, "valuesEdited": valuesEdited, "contentHash": contentHash]
+         "awaitingServer": awaitingServer, "readingNote": readingNote, "valuesEdited": valuesEdited, "contentHash": contentHash,
+         "findingsJSON": findingsJSON]
     }
 
     /// Takes those fields from a pulled payload (`SyncRecords.apply`); a field an older app didn't send is left as it is.
@@ -150,6 +163,7 @@ extension MedicalDocument {
         readingNote = raw["readingNote"] as? String ?? readingNote
         valuesEdited = raw["valuesEdited"] as? Bool ?? valuesEdited
         contentHash = raw["contentHash"] as? String ?? contentHash
+        findingsJSON = raw["findingsJSON"] as? String ?? findingsJSON
     }
 }
 
@@ -197,14 +211,54 @@ struct LabValue: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// A lab result that's a word or a sign, not a number: "Non reactive", "Negative", "Pale yellow", "1-2 /hpf", with
+/// what's expected when the report says.
+struct LabFinding: Codable, Hashable, Identifiable, Sendable {
+    var test: String
+    var result: String
+    var expected: String?
+
+    var id: String { test }
+
+    /// The report prints what's expected and this isn't it ("Reactive" where "Non reactive" is expected).
+    var isUnexpected: Bool {
+        guard let expected, !expected.isEmpty else { return false }
+        return ReadingCheck.normalized(expected) != ReadingCheck.normalized(result)
+    }
+}
+
 /// One medicine or treatment on a prescription.
 struct PrescribedItem: Codable, Hashable, Identifiable, Sendable {
     var name: String
     var dose: String
     /// Nil when it's ongoing.
     var days: Int?
+    /// Part of it was hard to read (handwriting): shown with "Check", until it's corrected or confirmed.
+    var unsure = false
+    /// What couldn't be read clearly ("the strength"), when `unsure`.
+    var unclear = ""
 
     var id: String { name }
+
+    init(name: String, dose: String, days: Int?, unsure: Bool = false, unclear: String = "") {
+        self.name = name
+        self.dose = dose
+        self.days = days
+        self.unsure = unsure
+        self.unclear = unclear
+    }
+
+    private enum CodingKeys: String, CodingKey { case name, dose, days, unsure, unclear }
+
+    /// Medicines saved before `unsure` existed read as sure.
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        name = try container.decode(String.self, forKey: .name)
+        dose = try container.decodeIfPresent(String.self, forKey: .dose) ?? ""
+        days = try container.decodeIfPresent(Int.self, forKey: .days)
+        unsure = try container.decodeIfPresent(Bool.self, forKey: .unsure) ?? false
+        unclear = try container.decodeIfPresent(String.self, forKey: .unclear) ?? ""
+    }
 }
 
 enum DocumentKind: String, CaseIterable, Identifiable, Hashable {

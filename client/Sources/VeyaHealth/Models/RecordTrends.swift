@@ -6,7 +6,7 @@ import Foundation
 /// See DESIGN.md › Documents › Trends.
 @MainActor
 enum RecordTrends {
-    private static let calendar = Calendar.current
+    private static var calendar: Calendar { Day.calendar }
 
     // MARK: Lab tests
 

@@ -7,7 +7,7 @@ from app.api.deps import CurrentUser, SessionDep
 from app.models import Identity
 from app.schemas.auth import LinkApple, LinkGoogle, Me, MeUpdate
 from app.security import apple
-from app.security.identity import IdentityError, verify_apple, verify_google
+from app.security.identity import IdentityError, IdentityUnavailable, verify_apple, verify_google
 from app.services import accounts, ratelimit, sessions
 
 router = APIRouter(prefix="/v1/me", tags=["me"])
@@ -53,6 +53,8 @@ async def link_apple(body: LinkApple, session: SessionDep, user: CurrentUser) ->
     that account is moved into this one."""
     try:
         identity = await verify_apple(body.identity_token, body.nonce)
+    except IdentityUnavailable as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error), headers={"Retry-After": "5"}) from None
     except IdentityError as error:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(error)) from None
     try:
@@ -69,6 +71,8 @@ async def link_google(body: LinkGoogle, session: SessionDep, user: CurrentUser) 
     """The same for Google: "Sign in with Google" then opens this account."""
     try:
         identity = await verify_google(body.id_token, body.nonce)
+    except IdentityUnavailable as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error), headers={"Retry-After": "5"}) from None
     except IdentityError as error:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(error)) from None
     try:

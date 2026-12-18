@@ -9,7 +9,7 @@ struct ReportPeriod: Hashable {
     let start: Date
 
     static func current(_ length: Length, now: Date = .now) -> ReportPeriod {
-        var calendar = Calendar.current
+        var calendar = Day.calendar
         calendar.firstWeekday = 2
         let start: Date = switch length {
         case .week: calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? calendar.startOfDay(for: now)
@@ -20,11 +20,11 @@ struct ReportPeriod: Hashable {
 
     /// The day after the last day.
     var end: Date {
-        Calendar.current.date(byAdding: length == .week ? .weekOfYear : .month, value: 1, to: start) ?? start
+        Day.calendar.date(byAdding: length == .week ? .weekOfYear : .month, value: 1, to: start) ?? start
     }
 
     func shifted(_ by: Int) -> ReportPeriod {
-        ReportPeriod(length: length, start: Calendar.current.date(byAdding: length == .week ? .weekOfYear : .month, value: by, to: start) ?? start)
+        ReportPeriod(length: length, start: Day.calendar.date(byAdding: length == .week ? .weekOfYear : .month, value: by, to: start) ?? start)
     }
 
     var isCurrent: Bool { Date.now >= start && Date.now < end }
@@ -33,7 +33,7 @@ struct ReportPeriod: Hashable {
     var title: String {
         switch length {
         case .week:
-            let last = Calendar.current.date(byAdding: .day, value: -1, to: end) ?? end
+            let last = Day.calendar.date(byAdding: .day, value: -1, to: end) ?? end
             return "\(start.formatted(.dateTime.day().month(.abbreviated))) – \(last.formatted(.dateTime.day().month(.abbreviated).year()))"
         case .month:
             return start.formatted(.dateTime.month(.wide).year())
@@ -42,7 +42,7 @@ struct ReportPeriod: Hashable {
 
     /// Days so far in the period (not past today).
     var days: [Date] {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let today = calendar.startOfDay(for: .now)
         var out: [Date] = []
         var day = start
@@ -154,7 +154,7 @@ struct PeriodReport {
         mensEntries: [MensEntry] = [],
         mindEntries: [MindEntry] = []
     ) {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let days = period.days
         self.period = period
         dayCount = days.count
@@ -163,16 +163,18 @@ struct PeriodReport {
 
         adherence = medications.filter { $0.schedule != .asNeeded }.compactMap { medication in
             var due = 0, taken = 0
-            for day in days where day >= Day.local(medication.startDate, calendar: calendar) && medication.isDue(on: day) {
-                due += medication.times.count
-                taken += medication.times.filter { medication.log(at: $0, on: day)?.takenAt != nil }.count
+            for day in days where day >= Day.local(medication.startDate, calendar: calendar) {
+                let key = Day.key(of: day, calendar: calendar)
+                let times = medication.dueTimes(on: key)
+                due += times.count
+                taken += times.filter { medication.log(at: $0, on: key)?.takenAt != nil }.count
             }
             return due == 0 ? nil : Adherence(name: medication.name, taken: taken, due: due)
         }
 
         if let plan {
             let planStart = Day.local(plan.startDate, calendar: calendar)
-            workoutsPlanned = days.filter { $0 >= planStart && plan.session(on: $0) != nil }.count
+            workoutsPlanned = days.filter { $0 >= planStart && plan.session(on: Day.key(of: $0, calendar: calendar)) != nil }.count
             workoutsDone = plan.logs.filter { $0.done && period.contains(Day.local($0.day)) }.count
         } else {
             workoutsPlanned = 0
@@ -195,7 +197,11 @@ struct PeriodReport {
             return CheckInLine(text: goal.text, count: logs.count, summary: summary)
         }
 
+        // The marks are Gregorian dates (CheckEngine.dayStamp), whatever calendar the phone shows.
         let formatter = DateFormatter()
+        formatter.calendar = Day.calendar
+        formatter.timeZone = Day.calendar.timeZone
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
         checks = goals.filter { $0.kind == .check }.compactMap { goal in
             let fired = CheckEngine.firedDays(goal).compactMap { formatter.date(from: $0) }.filter { period.contains($0) }

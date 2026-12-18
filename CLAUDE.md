@@ -5,6 +5,7 @@
 - Illustrations are Lottie files in `client/Sources/VeyaHealth/Resources/Lottie/`, shown with `LottieArt("Name")`. Convert new animated SVGs with `client/scripts/lottie/` (see DESIGN.md › Illustrations).
 - People see "Veya Health"; the project, targets and scheme are VeyaHealth, the bundle ID is `in.veyastudio.veyahealth`. `checklist.md` tracks what's left before TestFlight.
 - Setup, commands and project notes are in `README.md`.
+- The Health Profile and Care+ (`docs/`): rules decide, Care+ explains. A new or changed rule goes in `docs/profile-rules.md`, `ProfileRule.all` and `ProfileRulesTests`. A medical fact goes in `docs/medical-knowledge.md` with its source before it goes in code, and a fact about a medicine comes from an official label, never from memory (`docs/data-sources.md`). Wording about health follows `docs/disclaimers.md`. A change to one Care+ prompt is made in the other too (`docs/care-plus.md`). `docs/profile-questions.md` is the acceptance list.
 
 ## Editing and building
 - Re-read each file right before writing it: files can change between edits (another session or a hand fix). Never write a file back from an older copy.

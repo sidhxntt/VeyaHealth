@@ -1,5 +1,7 @@
 import Foundation
+import PDFKit
 import Testing
+import UIKit
 @testable import VeyaHealth
 
 /// Reading documents: the report's date, checking on-device values against the text, spotting copies, what counts
@@ -157,5 +159,102 @@ struct DocumentsTests {
         document.awaitingServer = true
         DocumentProcessor.apply(read, to: document, in: nil)
         #expect(document.results.first?.value == 6.1 && !document.awaitingServer)
+    }
+
+    // MARK: Long reports
+
+    @Test func longReportsKeepTheirResultsAndLoseTheirFurniture() {
+        let header = "Patient NAME : Mr A Person\nSample Collected : Apr 08, 2025, 12:00 PM Report Date : Apr 08, 2025, 03:32 PM."
+        let prose = "Lipid level assessments must be made following 9 to 12 hours of fasting, otherwise assay results might be off."
+        let pages = ["\(header)\nHemoglobin 16.5 g/dL 13.0 - 17.0\nCalculated",
+                     "\(header)\nMCV 85.9 fl 83 - 101\nCalculated\n\(prose)",
+                     "\(header)\nUric Acid 5.5 mg/dL 3.4 - 7.0\nCalculated"]
+        let cleaned = DocumentText.clean(pages)
+        // The patient block (and its dated line, however long) once, on the first page; no prose.
+        #expect(cleaned[0].hasPrefix("Patient NAME") && cleaned[0].contains("Report Date"))
+        #expect(!cleaned[1].contains("Patient NAME") && !cleaned[2].contains("Patient NAME") && !cleaned[1].contains("assessments"))
+        #expect(cleaned[1].contains("MCV 85.9") && cleaned[2].contains("Uric Acid 5.5"))
+        // A result with a long reference range is a result, not prose.
+        let row = "LDL Cholesterol 142 mg/dL Optimal: <100 Near Optimal: 100-129 Borderline High: 130-159 High: 160-189 Very High: >=190"
+        #expect(DocumentText.clean([row])[0] == row)
+        // A prescription keeps its sentences.
+        #expect(DocumentText.clean([prose], prose: false)[0] == prose)
+        // Parts break between pages, each page marked, empty ones skipped.
+        let a = String(repeating: "a", count: 50), b = String(repeating: "b", count: 50)
+        #expect(DocumentText.parts([a, "", b], limit: 70) == ["[Page 1]\n\(a)", "[Page 3]\n\(b)"])
+        // "22/Feb/2026" is a date.
+        #expect(day("Collected : 22/Feb/2026 07:09AM") == [2026, 2, 22])
+    }
+
+    @Test func resultsInWordsAndHardToReadMedicines() {
+        let read: JSON = [
+            "method": "vision",
+            "findings": [["test": "HBsAg", "result": "Reactive", "expected": "Non reactive"], ["test": "Urine Glucose", "result": "Negative"]],
+            "items": [["name": "Pan", "frequency": "morning and night (1-0-1)", "unsure": true, "unclear": "the strength"],
+                      ["name": "Azithromycin", "strength": "500 mg", "unsure": false, "unclear": "ignored"]],
+        ]
+        let findings = DocumentProcessor.serverFindings(read)
+        #expect(findings.map(\.test) == ["HBsAg", "Urine Glucose"] && findings[0].isUnexpected && !findings[1].isUnexpected)
+        let items = DocumentProcessor.serverItems(read)
+        #expect(items[0].unsure && items[0].unclear == "the strength" && !items[1].unsure && items[1].unclear.isEmpty)
+        // A medicine saved before "unsure" existed reads as sure.
+        let old = try? JSONDecoder().decode([PrescribedItem].self, from: Data(#"[{"name":"Metformin","dose":"1-0-1"}]"#.utf8))
+        #expect(old?.first?.unsure == false && old?.first?.days == nil)
+        // On the page, a result in words is kept; one that isn't there is dropped.
+        let checked = ReadingCheck.findings([LabFinding(test: "Urine Glucose", result: "Negative", expected: "Negative"),
+                                             LabFinding(test: "Nitrite", result: "Positive", expected: nil)],
+                                            in: "Urine Glucose (sugar) Negative - Negative\nNitrite Negative - Negative")
+        #expect(checked.map(\.test) == ["Urine Glucose"])
+        // The list says when medicines need checking.
+        let rx = MedicalDocument(kind: .prescription, source: .scan, pageCount: 1)
+        rx.isProcessing = false
+        rx.items = items
+        #expect(rx.listStatus == "Check 1 medicine")
+    }
+
+    // MARK: A PDF with a password
+
+    /// A one-page lab report PDF with a text layer, written with a user password the way labs email them.
+    private func lockedReport(password: String) throws -> Data {
+        let page = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let plain = UIGraphicsPDFRenderer(bounds: page).pdfData { context in
+            context.beginPage()
+            ("Haemoglobin 13.5 g/dL, Fasting Glucose 92 mg/dL, Total Cholesterol 180 mg/dL" as NSString)
+                .draw(at: CGPoint(x: 40, y: 60), withAttributes: [.font: UIFont.systemFont(ofSize: 12)])
+        }
+        let url = FileManager.default.temporaryDirectory.appending(path: "locked-\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let written = try #require(PDFDocument(data: plain)).write(to: url, withOptions: [
+            .userPasswordOption: password, .ownerPasswordOption: password + "-owner",
+        ])
+        #expect(written)
+        return try Data(contentsOf: url)
+    }
+
+    @Test func pdfWithAPassword() async throws {
+        let data = try lockedReport(password: "lab-1234")
+        #expect(PDFDocument(data: data)?.isLocked == true)
+
+        // No password, or the wrong one, doesn't open it.
+        #expect(DocumentStore.openPDF(data) == nil)
+        #expect(DocumentStore.openPDF(data, password: "lab-12345") == nil)
+
+        // The right one opens it, and its pages draw and read from the unlocked document.
+        let pdf = try #require(DocumentStore.openPDF(data, password: "lab-1234"))
+        #expect(!pdf.isLocked && pdf.pageCount == 1)
+        let page = try #require(DocumentStore.pdfPage(pdf, at: 0))
+        #expect(page.picture.size.width > 1000 && page.picture.size.height > 1000)
+        #expect(page.text?.contains("Haemoglobin 13.5 g/dL") == true)
+
+        // Its bytes stay encrypted: read back, they're locked again. So nothing is drawn from them.
+        let bytes = try #require(pdf.dataRepresentation())
+        #expect(PDFDocument(data: bytes)?.isLocked == true)
+
+        // Saved as any PDF is: a page picture and the page's own text, from the unlocked document.
+        let id = UUID()
+        defer { DocumentStore.delete(id) }
+        let hash = try await DocumentStore.save(pdf: pdf, for: id)
+        #expect(!hash.isEmpty && DocumentStore.hasPage(for: id, index: 0))
+        #expect(DocumentStore.pageText(for: id, index: 0)?.contains("Fasting Glucose 92 mg/dL") == true)
     }
 }

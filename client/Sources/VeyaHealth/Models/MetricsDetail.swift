@@ -114,8 +114,53 @@ extension MetricsSample {
 
     static var vitalTrends: [VitalTrend] { vitals(data.vitalTrends) }
 
-    /// The first vital is resting heart rate; "–" before any data arrives.
-    static var restingHeartRate: String { data.vitalTrends.first?.value ?? "–" }
+    /// Resting heart rate's value, found by name (the list holds only what Apple Health had, so it may not be
+    /// first or there at all); "–" without one.
+    static var restingHeartRate: String { data.vitalTrends.first { $0.name == "Resting heart rate" }?.value ?? "–" }
+
+    /// Resting heart rate is in Apple Health.
+    static var hasRestingHeartRate: Bool { data.vitalTrends.contains { $0.name == "Resting heart rate" } }
+
+    /// The vitals that carry a judgement and aren't in their usual range.
+    static var vitalsOutOfRange: Int {
+        data.vitalTrends.filter { !$0.status.isEmpty && $0.status != "Normal" && $0.status != "OK" }.count
+    }
+
+    // MARK: Everything else Apple Health has (7 Dec; each only when it's there)
+
+    /// Veya's sleep score for last night, nil until there's a night with two before it. Apple Health's reading
+    /// works it out with the week's scores; anything else that has last night (the demo account's records, a
+    /// copy saved before the score existed) gets it worked out here from the same numbers, without the week.
+    static var sleepScore: SleepScoreSummary? {
+        if let score = data.sleepScore, let total = score.total {
+            return SleepScoreSummary(total: total, duration: score.duration ?? 0, bedtime: score.bedtime ?? 0,
+                                     interruptions: score.interruptions ?? 0, week: score.week ?? [])
+        }
+        let nights = data.nights.filter { $0.hours > 0 }
+        guard data.sleep.totalMinutes > 0, let last = nights.last, nights.count >= 3 else { return nil }
+        let awake = Double(data.stageShares.first { $0.name == "Awake" }?.minutes ?? 0)
+        let parts = SleepScoring.parts(asleepMinutes: Double(data.sleep.totalMinutes), goalMinutes: data.sleep.goalMinutes,
+                                       bedtime: last.bedtime, earlierBedtimes: nights.dropLast().map(\.bedtime),
+                                       awakeMinutes: awake, awakenings: data.awakenings)
+        return SleepScoreSummary(total: parts.duration + parts.bedtime + parts.interruptions, duration: parts.duration,
+                                 bedtime: parts.bedtime, interruptions: parts.interruptions, week: [])
+    }
+
+    /// Heart alerts in the last 30 days that happened.
+    static var heartAlerts: [HeartAlert] {
+        (data.heartAlerts ?? []).compactMap { alert in
+            guard let name = alert.name, let count = alert.count, count > 0 else { return nil }
+            return HeartAlert(name: name, detail: alert.detail ?? "", symbol: alert.symbol ?? "heart.fill",
+                              color: MetricsDetailData.color(alert.color ?? "red"), count: count)
+        }
+    }
+
+    static var activityMore: [VitalTrend] { vitals(data.activityMore ?? []) }
+    static var mobility: [VitalTrend] { vitals(data.mobility ?? []) }
+    static var mindHearing: [VitalTrend] { vitals(data.mindHearing ?? []) }
+
+    /// The rings came from the watch with its real goals. Older copies and the demo don't say: they had rings.
+    static var ringsFromWatch: Bool { (data.ringsFromWatch ?? true) && !data.activityRings.isEmpty }
 
     /// One of the rings (0 Move, 1 Exercise, 2 Stand), or an empty one before any data arrives.
     static func ring(_ index: Int) -> ActivityRing {
@@ -136,13 +181,73 @@ extension MetricsSample {
     static var hasActivity: Bool {
         data.activityRings.contains { $0.value > 0 } || data.weekSteps.contains { $0 > 0 } || data.hourlySteps.contains { $0 > 0 }
             || !data.workouts.isEmpty || data.distanceKm > 0 || data.flightsClimbed > 0
+            || !(data.activityMore ?? []).isEmpty || !(data.mobility ?? []).isEmpty
     }
 
     static var hasVitals: Bool {
-        !data.vitalTrends.isEmpty || data.heartToday.contains { $0 > 0 }
+        !data.vitalTrends.isEmpty || data.heartToday.contains { $0 > 0 } || !(data.heartAlerts ?? []).isEmpty || !(data.mindHearing ?? []).isEmpty
     }
 
     static var hasAnything: Bool { hasSleep || hasActivity || hasVitals }
+}
+
+/// The sleep score's three parts, on Apple's weights: duration 50 (asleep against the goal), bedtime 30 (how
+/// close the bedtime was to the usual one, the median of the nights before: within half an hour full, two hours
+/// off none), interruptions 20 (the share of the night awake, and times woken beyond two). Bedtimes are on the
+/// sleep clock (hours, running past 24).
+enum SleepScoring {
+    static func parts(asleepMinutes: Double, goalMinutes: Int, bedtime: Double, earlierBedtimes: [Double],
+                      awakeMinutes: Double, awakenings: Int) -> (duration: Int, bedtime: Int, interruptions: Int) {
+        let goal = Double(max(goalMinutes, 60))
+        let duration = Int((50 * min(1, asleepMinutes / goal)).rounded())
+        let sorted = earlierBedtimes.sorted()
+        let usual = sorted.isEmpty ? bedtime : sorted[sorted.count / 2]
+        let off = abs(bedtime - usual)
+        let bedtimePoints = Int((30 * min(1, max(0, 1 - (off - 0.5) / 1.5))).rounded())
+        let awakeShare = awakeMinutes / max(asleepMinutes + awakeMinutes, 1)
+        let interruptions = Int((20 * min(1, max(0, 1 - awakeShare * 3 - Double(max(0, awakenings - 2)) * 0.05))).rounded())
+        return (duration, bedtimePoints, interruptions)
+    }
+}
+
+/// Last night's sleep score and its three parts (out of 50, 30 and 20).
+struct SleepScoreSummary {
+    let total: Int
+    let duration: Int
+    let bedtime: Int
+    let interruptions: Int
+    /// The last 7 nights, oldest first; nil for a night without a score.
+    let week: [Int?]
+
+    /// Apple's bands: Very low to 40, Low to 60, OK to 80, High to 95, then Excellent.
+    var band: String {
+        switch total {
+        case 96...: "Excellent"
+        case 81...95: "High"
+        case 61...80: "OK"
+        case 41...60: "Low"
+        default: "Very low"
+        }
+    }
+
+    var color: Color {
+        switch total {
+        case 81...: Theme.Metric.green
+        case 61...80: Theme.Metric.blue
+        case 41...60: Theme.Metric.yellow
+        default: Theme.Metric.orange
+        }
+    }
+}
+
+/// An Apple Watch heart alert that happened in the last 30 days.
+struct HeartAlert: Identifiable {
+    let name: String
+    let detail: String
+    let symbol: String
+    let color: Color
+    let count: Int
+    var id: String { name }
 }
 
 /// "11:30 PM" for a time on the sleep clock (hours, possibly past 24).

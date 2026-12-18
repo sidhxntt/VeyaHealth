@@ -22,6 +22,8 @@ struct WeightView: View {
     @State private var logging = false
     @State private var settings = false
     @State private var range: Range = .month
+    /// The day tapped on the weigh-in calendar (nil: the latest weigh-in's).
+    @State private var pickedDay: Date?
 
     enum Range: Hashable { case month, quarter, year }
 
@@ -99,7 +101,7 @@ struct WeightView: View {
         }
         .skyBackground(.workouts)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .sheet(isPresented: $logging) {
             WeightLogSheet(last: summary.latestWeight)
                 .presentationDetents([.large])
@@ -144,7 +146,7 @@ struct WeightView: View {
                         Text("Goal \(FoodText.kg(goal)) kg")
                             .font(Typography.subtext)
                         Spacer()
-                        Text(abs(left) < 0.3 ? "You're there" : "\(FoodText.kg(abs(left))) kg to go")
+                        Text(abs(left) < 0.3 ? "You're there" : "\(FoodText.kg(abs(left))) kg to go, by trend")
                             .font(Typography.caption)
                             .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
                     }
@@ -187,7 +189,7 @@ struct WeightView: View {
 
     private func chart(_ summary: FitnessSummary) -> some View {
         let days = range == .month ? 31 : range == .quarter ? 92 : 366
-        let since = Calendar.current.date(byAdding: .day, value: -days, to: .now) ?? .now
+        let since = Day.calendar.date(byAdding: .day, value: -days, to: .now) ?? .now
         let points = summary.weights.filter { $0.day >= since }
         let trend = summary.trend.filter { $0.day >= since }
         let all = points.map(\.kg) + trend.map(\.kg)
@@ -261,42 +263,218 @@ struct WeightView: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// The weigh-ins as Fitness History's calendar (`FitnessMonthCard`'s look): this month's card in front, swipe for
+    /// the months before (`PeekDeck`). A weighed day is filled in the weight blue with its kilos under it; tap it to
+    /// see that day's weigh-ins under the cards (with Delete). Opens on the latest one.
     @ViewBuilder
     private var historyList: some View {
         if !weights.isEmpty {
+            let months = WeighInCalendar.months(weights)
             VStack(alignment: .leading, spacing: 10) {
                 Eyebrow("Weigh-ins", color: photoTheme?.tone ?? FitnessStyle.deep)
-                VStack(spacing: 0) {
-                    ForEach(Array(weights.reversed().prefix(20))) { entry in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(entry.day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))
-                                    .font(Typography.subtext)
-                                if entry.sourceRaw == "health" {
-                                    Text("From Apple Health")
-                                        .font(Typography.caption)
-                                        .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
-                                }
-                            }
-                            Spacer()
+                Text("Swipe for earlier months · tap a day")
+                    .font(Typography.caption)
+                    .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
+                PeekDeck(
+                    items: months.map(FitnessMonth.init),
+                    onOpen: { _ in },
+                    label: { "\($0.start.formatted(.dateTime.month(.wide).year())). Swipe for other months." },
+                    tint: { _ in FitnessStyle.weight }
+                ) { month, _, _ in
+                    WeightMonthCard(month: month.start, weights: weights, picked: shownDay) { day in
+                        withAnimation(.snappy) { pickedDay = day }
+                    }
+                }
+                .padding(.top, 8)
+                dayDetail
+                    .padding(.top, 6)
+            }
+        }
+    }
+
+    /// The day whose weigh-ins show under the calendar: the one tapped, or the latest weigh-in's.
+    private var shownDay: Date? {
+        pickedDay ?? weights.last.map { Day.calendar.startOfDay(for: $0.day) }
+    }
+
+    /// That day's weigh-ins, newest first, each with Delete.
+    @ViewBuilder
+    private var dayDetail: some View {
+        let calendar = Day.calendar
+        let entries = shownDay.map { day in weights.filter { calendar.isDate($0.day, inSameDayAs: day) }.reversed() } ?? []
+        if let day = shownDay {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                    .font(Typography.caption)
+                    .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
+                    .padding(.top, 14)
+                    .padding(.bottom, entries.isEmpty ? 14 : 4)
+                if entries.isEmpty {
+                    Text("No weigh-in this day.")
+                        .font(Typography.subtext)
+                        .padding(.bottom, 14)
+                }
+                ForEach(Array(entries)) { entry in
+                    HStack(alignment: .firstTextBaseline) {
+                        VStack(alignment: .leading, spacing: 2) {
                             Text("\(FoodText.kg(entry.kg)) kg")
                                 .font(Typography.subtext)
                                 .monospacedDigit()
+                            Text([entry.day.formatted(.dateTime.hour().minute()),
+                                  entry.bodyFat.map { "\(FoodText.kg($0))% body fat" },
+                                  entry.waistCm.map { "waist \(Int($0.rounded())) cm" },
+                                  entry.sourceRaw == "health" ? "From Apple Health" : nil].compactMap { $0 }.joined(separator: " · "))
+                                .font(Typography.caption)
+                                .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
                         }
-                        .padding(.vertical, 10)
-                        .contentShape(Rectangle())
-                        .contextMenu {
-                            Button("Delete", systemImage: "trash", role: .destructive) {
-                                withAnimation(.snappy) { FoodLog.delete(entry, in: context) }
-                            }
+                        Spacer()
+                        Button {
+                            withAnimation(.snappy) { FoodLog.delete(entry, in: context) }
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(Typography.caption)
+                                .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
-                        Divider().opacity(0.5)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Delete this weigh-in")
+                    }
+                    .padding(.vertical, 4)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .adaptiveGlass(radius: 22, shadow: false)
+        }
+    }
+}
+
+/// The months the weigh-in calendar shows and the weeks in each, Monday first (as Fitness History's).
+enum WeighInCalendar {
+    static var calendar: Calendar {
+        var c = Day.calendar
+        c.firstWeekday = 2
+        return c
+    }
+
+    /// This month back to the first weigh-in's (at least three, at most twelve), newest first.
+    static func months(_ weights: [WeightEntry]) -> [Date] {
+        let calendar = calendar
+        let thisMonth = calendar.dateInterval(of: .month, for: .now)?.start ?? .now
+        let earliest = weights.first.flatMap { calendar.dateInterval(of: .month, for: $0.day)?.start } ?? thisMonth
+        let back = max(2, min(11, calendar.dateComponents([.month], from: earliest, to: thisMonth).month ?? 2))
+        return (0...back).compactMap { calendar.date(byAdding: .month, value: -$0, to: thisMonth) }
+    }
+
+    /// The Mondays of the weeks that touch the month.
+    static func weeks(in month: Date) -> [Date] {
+        let calendar = calendar
+        guard let interval = calendar.dateInterval(of: .month, for: month),
+              var start = calendar.dateInterval(of: .weekOfYear, for: interval.start)?.start else { return [] }
+        var starts: [Date] = []
+        while start < interval.end {
+            starts.append(start)
+            start = calendar.date(byAdding: .day, value: 7, to: start) ?? interval.end
+        }
+        return starts
+    }
+}
+
+/// A month of weigh-ins as Fitness History's calendar card: a row a week, each day its number in a circle, filled in
+/// the weight blue when you weighed in (the day's last weight under it), the shown day solid, today ringed.
+struct WeightMonthCard: View {
+    @Environment(\.photoTheme) private var photoTheme
+    let month: Date
+    let weights: [WeightEntry]
+    let picked: Date?
+    let onPick: (Date) -> Void
+
+    private static let letters = ["M", "T", "W", "T", "F", "S", "S"]
+
+    var body: some View {
+        let calendar = WeighInCalendar.calendar
+        let today = calendar.startOfDay(for: .now)
+        var byDay: [Date: Double] = [:]
+        for entry in weights { byDay[calendar.startOfDay(for: entry.day)] = entry.kg }   // sorted by time: the day's last wins
+        let inMonth = weights.filter { calendar.isDate($0.day, equalTo: month, toGranularity: .month) }
+        let starts = WeighInCalendar.weeks(in: month)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(month.formatted(.dateTime.month(.wide).year()))
+                    .font(Typography.subtext)
+                Spacer()
+                Text(inMonth.isEmpty ? "No weigh-ins"
+                     : "\(inMonth.count) weigh-in\(inMonth.count == 1 ? "" : "s") · \(FoodText.kg(inMonth.map(\.kg).reduce(0, +) / Double(inMonth.count))) kg average")
+                    .font(Typography.caption)
+                    .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
+            }
+            HStack(spacing: 0) {
+                ForEach(Self.letters.indices, id: \.self) { i in
+                    Text(Self.letters[i])
+                        .font(Typography.eyebrow)
+                        .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            ForEach(starts, id: \.self) { start in
+                HStack(spacing: 0) {
+                    ForEach(0..<7, id: \.self) { offset in
+                        let day = calendar.date(byAdding: .day, value: offset, to: start) ?? start
+                        dayCell(day, kg: byDay[day], inMonth: calendar.isDate(day, equalTo: month, toGranularity: .month),
+                                today: today, picked: picked.map { calendar.isDate($0, inSameDayAs: day) } ?? false)
+                            .frame(maxWidth: .infinity)
                     }
                 }
-                .padding(.horizontal, 16)
-                .adaptiveGlass(radius: 24)
+                .padding(.vertical, 3)
+            }
+            // Always six rows tall, so the cards of the stack line up.
+            ForEach(0..<max(0, 6 - starts.count), id: \.self) { _ in
+                Color.clear.frame(height: 58).accessibilityHidden(true)
             }
         }
+        .padding(16)
+        .background {
+            // As Fitness History's month card: opaque, so the cards behind don't show through.
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(photoTheme.map { $0.deep.mix(with: $0.cream, by: 0.1) } ?? Color(hex: 0xFAF9F7))
+                .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(photoTheme.map { $0.cream.opacity(0.16) } ?? .white, lineWidth: 1))
+                .shadow(color: (photoTheme?.deep ?? Theme.ink).opacity(photoTheme == nil ? 0.08 : 0.3), radius: 16, y: 10)
+        }
+    }
+
+    private func dayCell(_ day: Date, kg: Double?, inMonth: Bool, today: Date, picked: Bool) -> some View {
+        let ink = photoTheme?.cream ?? Theme.ink
+        return Button { onPick(day) } label: {
+            VStack(spacing: 3) {
+                ZStack {
+                    Circle().fill(kg == nil ? Color.clear : FitnessStyle.weight.opacity(picked ? 1 : 0.32))
+                    Circle().stroke(ink.opacity(inMonth ? 0.08 : 0.04), lineWidth: 3).opacity(kg == nil ? 1 : 0)
+                    Text("\(Day.calendar.component(.day, from: day))")
+                        .font(Typography.caption)
+                        .foregroundStyle(picked && kg != nil ? .white : inMonth ? ink : (photoTheme?.soft ?? Theme.subtle).opacity(0.5))
+                }
+                .frame(width: 34, height: 34)
+                .overlay {
+                    if day == today { Circle().strokeBorder(ink, lineWidth: 1).padding(-3) }
+                    else if picked && kg == nil { Circle().strokeBorder(FitnessStyle.weight, lineWidth: 1.5).padding(-3) }
+                }
+                Text(kg.map { FoodText.kg($0) } ?? " ")
+                    .font(Typography.caption)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
+            }
+            .frame(height: 52)
+            .opacity(inMonth ? 1 : 0.55)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(day > today)
+        .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+        .accessibilityValue(kg.map { "\(FoodText.kg($0)) kilograms" } ?? "No weigh-in")
     }
 }
 
@@ -318,11 +496,11 @@ struct WeightLogSheet: View {
     private var minuteOfDay: Binding<Int> {
         Binding(
             get: {
-                let parts = Calendar.current.dateComponents([.hour, .minute], from: when)
+                let parts = Day.calendar.dateComponents([.hour, .minute], from: when)
                 return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
             },
             set: { value in
-                let day = Calendar.current.startOfDay(for: when)
+                let day = Day.calendar.startOfDay(for: when)
                 let picked = day.addingTimeInterval(TimeInterval(value * 60))
                 when = min(picked, .now)
             }
@@ -346,9 +524,10 @@ struct WeightLogSheet: View {
                 ValueRuler(value: kg, range: 30...200, resting: last?.kg ?? UserProfile.current.weightKg ?? 70, scale: .kilos, unit: "kg", label: "Weight") { value in
                     kg = value
                 }
-                .padding(.top, 14)
                 .padding(.vertical, 12)
                 .adaptiveGlass(radius: 22, shadow: false)
+                // The gap sits outside the glass (it was inside, so the glass touched the heading).
+                .padding(.top, 16)
 
                 // The day on the dot month (as Date of birth), the time on Construct's sun orb.
                 DotDateField(title: "Day", selection: $when, range: Date.distantPast...Date.now, accent: FitnessStyle.deep)

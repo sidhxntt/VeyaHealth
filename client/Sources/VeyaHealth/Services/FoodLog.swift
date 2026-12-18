@@ -50,6 +50,12 @@ enum FoodLog {
         let latest = (try? context.fetch(FetchDescriptor<WeightEntry>(sortBy: [SortDescriptor(\.day, order: .reverse)])))?.first
         if let latest, latest.syncID == entry.syncID {
             UserDefaults.standard.set(kg, forKey: ProfileKeys.weightKg)
+            // And its waist, when one was measured, is the profile's waist (Men's Health and heart risk read that).
+            if let waistCm {
+                var details = UserProfile.current.details
+                details.waistCm = Int(waistCm.rounded())
+                UserDefaults.standard.set(details.json, forKey: HealthDetails.key)
+            }
         }
         FitnessCache.refresh(in: context)
         let id = entry.syncID

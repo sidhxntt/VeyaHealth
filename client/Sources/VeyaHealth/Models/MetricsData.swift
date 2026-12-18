@@ -32,6 +32,9 @@ final class MetricsData: @unchecked Sendable {
     private var days: [String: MetricDay] = [:]
     private var detail = MetricsDetailData()
     private var origin: Source = .none
+    /// Apple Health was turned off, which forgets its numbers: the demo account's samples are wanted back, and
+    /// only a pull of those kinds from the start brings them (an ordinary pull brings what's new). Kept in the file.
+    private var samplesWanted = false
 
     private init() {
         guard let data = try? Data(contentsOf: Self.url), let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return }
@@ -39,6 +42,7 @@ final class MetricsData: @unchecked Sendable {
         detail = saved.detail
         // Files from before `source` was kept only ever held the server's samples.
         origin = saved.source ?? (saved.days.isEmpty ? .none : .sample)
+        samplesWanted = saved.samplesWanted ?? false
     }
 
     // MARK: Reading
@@ -65,8 +69,28 @@ final class MetricsData: @unchecked Sendable {
             if let day = days[key] { return day }
             let sorted = days.keys.sorted()
             if let earlier = sorted.last(where: { $0 < key }) { return days[earlier] ?? MetricDay() }
-            return sorted.first.flatMap { days[$0] } ?? MetricDay()
+            // Before the first reading: the earliest one, unless that day is still to come. A day ahead of today
+            // never stands in for today (18 Dec: with only the samples for February left, every screen showed
+            // 6 February's 10,793 steps as today's, and as every other day's).
+            let today = Self.key(.now)
+            return sorted.first(where: { $0 <= today }).flatMap { days[$0] } ?? MetricDay()
         }
+    }
+
+    /// The server's samples should be asked for again from the start: Apple Health was turned off since they were
+    /// last here, or they're here without today (only the days seeded since the last full pull). Never while
+    /// Apple Health is the source. `SyncEngine.pull` asks, once a launch.
+    var needsSamples: Bool {
+        lock.withLock { origin != .appleHealth && (samplesWanted || (!days.isEmpty && days[Self.key(.now)] == nil)) }
+    }
+
+    /// `SyncEngine` has asked for them: whatever the server holds is here now.
+    func samplesAsked() {
+        let changed = lock.withLock { () -> Bool in
+            defer { samplesWanted = false }
+            return samplesWanted
+        }
+        if changed { save() }
     }
 
     /// The day's own numbers, or nil when nothing was recorded that day.
@@ -103,7 +127,7 @@ final class MetricsData: @unchecked Sendable {
             if origin != .appleHealth { days = [:] }
             days.merge(newDays) { _, new in new }
             // Four months is all the screens and checks look back.
-            let cutoff = Self.key(Calendar.current.date(byAdding: .day, value: -120, to: .now) ?? .now)
+            let cutoff = Self.key(Day.calendar.date(byAdding: .day, value: -120, to: .now) ?? .now)
             days = days.filter { $0.key >= cutoff }
             detail = newDetail
             origin = .appleHealth
@@ -118,12 +142,13 @@ final class MetricsData: @unchecked Sendable {
             days = [:]
             detail = MetricsDetailData()
             origin = .none
+            samplesWanted = true
         }
         save()
     }
 
     func save() {
-        let saved = lock.withLock { Saved(days: days, detail: detail, source: origin) }
+        let saved = lock.withLock { Saved(days: days, detail: detail, source: origin, samplesWanted: samplesWanted ? true : nil) }
         try? FileManager.default.createDirectory(at: URL.applicationSupportDirectory, withIntermediateDirectories: true)
         try? JSONEncoder().encode(saved).write(to: Self.url, options: .atomic)
     }
@@ -133,6 +158,7 @@ final class MetricsData: @unchecked Sendable {
             days = [:]
             detail = MetricsDetailData()
             origin = .none
+            samplesWanted = false
         }
         try? FileManager.default.removeItem(at: Self.url)
     }
@@ -143,13 +169,14 @@ final class MetricsData: @unchecked Sendable {
         var days: [String: MetricDay]
         var detail: MetricsDetailData
         var source: Source?
+        var samplesWanted: Bool?
     }
 
     private static var url: URL { URL.applicationSupportDirectory.appending(path: "metrics.json") }
 
     /// "2026-11-17" in the device's calendar: the record id of that day.
     static func key(_ date: Date) -> String {
-        let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        let parts = Day.calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 }
@@ -243,6 +270,41 @@ struct MetricsDetailData: Codable, Sendable {
     var heartToday: [Double] = []
     var vitalTrends: [Vital] = []
 
+    // Everything below is optional (7 Dec): Apple Health only has what this person's iPhone, watch and other
+    // apps actually recorded, so any of it may be missing, and older saved copies and the demo account's
+    // records don't carry it at all. Each list holds only the readings that exist; nothing is filled in.
+
+    /// Veya's sleep score for last night, on Apple's three parts (duration 50, bedtime 30, interruptions 20).
+    /// Nil until there's a night and two earlier ones to compare its bedtime with.
+    var sleepScore: SleepScore?
+    /// Heart alerts over the last 30 days (high, low, irregular rhythm, sleep apnoea), only those that happened.
+    var heartAlerts: [Alert]?
+    /// More of today's activity: resting energy, stand and move minutes, cycling, swimming, effort, daylight.
+    var activityMore: [Vital]?
+    /// Walking speed, step length, asymmetry, double support, steadiness, stair speeds, six-minute walk.
+    var mobility: [Vital]?
+    /// Mindful minutes, State of Mind, noise and headphone levels, water.
+    var mindHearing: [Vital]?
+    /// The rings came from the watch's own summary (real goals). False: no watch rings today.
+    var ringsFromWatch: Bool?
+
+    struct SleepScore: Codable, Sendable {
+        var total: Int?
+        var duration: Int?
+        var bedtime: Int?
+        var interruptions: Int?
+        /// The last 7 nights' scores, oldest first; nil for a night without one.
+        var week: [Int?]?
+    }
+
+    struct Alert: Codable, Sendable {
+        var name: String?
+        var detail: String?
+        var symbol: String?
+        var color: String?
+        var count: Int?
+    }
+
     static func color(_ name: String) -> Color {
         switch name {
         case "blue": Theme.Metric.blue
@@ -252,5 +314,114 @@ struct MetricsDetailData: Codable, Sendable {
         case "red": Theme.Metric.red
         default: Theme.Metric.green
         }
+    }
+}
+
+// MARK: - Forgiving decoding (7 Dec)
+
+// Every field may be missing: a saved copy from an older version, the demo account's records, or a person
+// whose devices never recorded it. A missing or unreadable field takes its empty default instead of failing
+// the whole record.
+
+extension KeyedDecodingContainer {
+    func value<T: Decodable>(_ key: Key, _ fallback: T) -> T {
+        (try? decodeIfPresent(T.self, forKey: key)) ?? fallback
+    }
+}
+
+extension MetricDay {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(sleep: c.value(.sleep, 0), steps: c.value(.steps, 0), restingHeartRate: c.value(.restingHeartRate, 0))
+    }
+}
+
+extension MetricsDetailData {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        sleep = c.value(.sleep, Sleep())
+        activity = c.value(.activity, [])
+        heartRate = c.value(.heartRate, HeartRate())
+        hypnogram = c.value(.hypnogram, [])
+        bedtime = c.value(.bedtime, "")
+        wakeTime = c.value(.wakeTime, "")
+        fellAsleepIn = c.value(.fellAsleepIn, 0)
+        awakenings = c.value(.awakenings, 0)
+        stageShares = c.value(.stageShares, [])
+        nights = c.value(.nights, [])
+        overnight = c.value(.overnight, [])
+        activityRings = c.value(.activityRings, [])
+        hourlySteps = c.value(.hourlySteps, [])
+        weekSteps = c.value(.weekSteps, [])
+        flightsClimbed = c.value(.flightsClimbed, 0)
+        distanceKm = c.value(.distanceKm, 0)
+        workouts = c.value(.workouts, [])
+        heartToday = c.value(.heartToday, [])
+        vitalTrends = c.value(.vitalTrends, [])
+        sleepScore = c.value(.sleepScore, nil)
+        heartAlerts = c.value(.heartAlerts, nil)
+        activityMore = c.value(.activityMore, nil)
+        mobility = c.value(.mobility, nil)
+        mindHearing = c.value(.mindHearing, nil)
+        ringsFromWatch = c.value(.ringsFromWatch, nil)
+    }
+}
+
+extension MetricsDetailData.Sleep {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(totalMinutes: c.value(.totalMinutes, 0), goalMinutes: c.value(.goalMinutes, 0),
+                  efficiency: c.value(.efficiency, 0), consistency: c.value(.consistency, 0))
+    }
+}
+
+extension MetricsDetailData.HeartRate {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(resting: c.value(.resting, []), active: c.value(.active, []), months: c.value(.months, []), highlight: c.value(.highlight, 0))
+    }
+}
+
+extension MetricsDetailData.Goal {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(name: c.value(.name, ""), progress: c.value(.progress, 0), color: c.value(.color, "green"))
+    }
+}
+
+extension MetricsDetailData.Stage {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(name: c.value(.name, ""), minutes: c.value(.minutes, 0), color: c.value(.color, "green"))
+    }
+}
+
+extension MetricsDetailData.Night {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(hours: c.value(.hours, 0), bedtime: c.value(.bedtime, 0), wake: c.value(.wake, 0))
+    }
+}
+
+extension MetricsDetailData.Vital {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(name: c.value(.name, ""), value: c.value(.value, ""), unit: c.value(.unit, ""), normal: c.value(.normal, ""),
+                  status: c.value(.status, ""), symbol: c.value(.symbol, "circle"), color: c.value(.color, "green"), week: c.value(.week, []))
+    }
+}
+
+extension MetricsDetailData.Ring {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(name: c.value(.name, ""), value: c.value(.value, 0), goal: c.value(.goal, 0), unit: c.value(.unit, ""), color: c.value(.color, "green"))
+    }
+}
+
+extension MetricsDetailData.Workout {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(name: c.value(.name, "Workout"), detail: c.value(.detail, ""), time: c.value(.time, ""), symbol: c.value(.symbol, "figure.mixed.cardio"), color: c.value(.color, "blue"))
     }
 }

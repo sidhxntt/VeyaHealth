@@ -13,6 +13,10 @@ struct DocumentsHubView: View {
     var onHome: () -> Void = {}
     var onUpload: () -> Void = {}
     var onOpen: (MedicalDocument) -> Void = { _ in }
+    /// Lab Reports: the test-tube icon beside the heading opens the lab tube (`LabReadView`).
+    var onRead: () -> Void = {}
+    /// Prescriptions: the pills icon beside the heading opens the medicine vial (`PrescriptionVialView`).
+    var onVial: () -> Void = {}
 
     @ObserveInjection private var inject
     @Environment(\.dismiss) private var dismiss
@@ -36,7 +40,7 @@ struct DocumentsHubView: View {
             Group {
                 switch tab {
                 case .records:
-                    DocumentRecords(kind: kind, documents: documents, onOpen: onOpen, onUpload: onUpload)
+                    DocumentRecords(kind: kind, documents: documents, onOpen: onOpen, onUpload: onUpload, onRead: kind == .labReport ? onRead : onVial)
                 case .trends:
                     DocumentTrends(kind: kind, documents: documents, allDocuments: allDocuments, onUpload: onUpload)
                 }
@@ -79,6 +83,7 @@ private struct DocumentRecords: View {
     let documents: [MedicalDocument]
     let onOpen: (MedicalDocument) -> Void
     let onUpload: () -> Void
+    let onRead: () -> Void
 
     @Environment(\.modelContext) private var context
     @State private var search = ""
@@ -108,12 +113,25 @@ private struct DocumentRecords: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Eyebrow(eyebrowLine, color: photoTheme?.tone ?? kind.sky.eyebrow)
-                    Text(kind.recordsTitle)
-                        .font(Typography.heading)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.4)
-                        .padding(.top, 6)
-                        .accessibilityAddTraits(.isHeader)
+                    HStack(alignment: .center, spacing: 10) {
+                        Text(kind.recordsTitle)
+                            .font(Typography.heading)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.4)
+                            .accessibilityAddTraits(.isHeader)
+                        // Lab Reports: the lab tube, every result read along a tube of blood (DESIGN.md › Documents ›
+                        // The lab tube). Prescriptions: the medicine vial, each medicine as Rūna's pillars (› The
+                        // medicine vial). A bare line icon in the light, like the top bar's Home, right after the heading.
+                        Button(action: onRead) {
+                            Image(systemName: kind == .labReport ? "testtube.2" : "pills")
+                                .font(Typography.button)
+                                .frame(width: 32, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(kind == .labReport ? "Read all your results" : "See your medicines")
+                    }
+                    .padding(.top, 6)
 
                     searchField
                         .padding(.top, 18)
@@ -175,7 +193,7 @@ private struct DocumentRecords: View {
         let count = documents.count
         let noun = count == 1 ? kind.singular.lowercased() : kind.plural.lowercased()
         guard let latest = documents.first else { return "\(count) \(noun)" }
-        return "\(count) \(noun) · latest \(latest.createdAt.challengeDay)"
+        return "\(count) \(noun) · latest \(latest.createdAt.formatted(.dateTime.day().month(.abbreviated)))"
     }
 
     /// Search live (Construct Design): big type on a rule, and the best matches ranked under it as
@@ -183,7 +201,8 @@ private struct DocumentRecords: View {
     private var searchField: some View {
         SearchLive(
             text: $search,
-            placeholder: kind == .prescription ? "Search medicines, doctors" : "Search tests, results",
+            // Short enough to show whole in the field ("Search medicines, doc…", 18 Dec).
+            placeholder: kind == .prescription ? "Medicine or doctor" : "Test or result",
             items: searchItems,
             tone: photoTheme?.tone ?? kind.sky.eyebrow
         ) { item in
@@ -231,7 +250,7 @@ private struct DocumentRecords: View {
 
     /// Documents grouped by month, newest first.
     private func months(of documents: [MedicalDocument]) -> [MonthGroup] {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         var groups: [MonthGroup] = []
         for document in documents {
             let month = calendar.dateInterval(of: .month, for: document.createdAt)?.start ?? document.createdAt
@@ -374,7 +393,7 @@ private struct DocumentTrends: View {
     }
 
     private func isThisMonth(_ date: Date) -> Bool {
-        Calendar.current.isDate(date, equalTo: .now, toGranularity: .month)
+        Day.calendar.isDate(date, equalTo: .now, toGranularity: .month)
     }
 }
 
@@ -448,7 +467,7 @@ private struct UploadsChart: View {
     private var other: DocumentKind { kind == .prescription ? .labReport : .prescription }
 
     private var bars: [Bar] {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let start = calendar.dateInterval(of: .month, for: .now)?.start ?? .now
         return (0..<6).reversed().flatMap { offset -> [Bar] in
             guard let month = calendar.date(byAdding: .month, value: -offset, to: start) else { return [] }
@@ -631,7 +650,7 @@ private struct DocumentRow: View {
                         .foregroundStyle((photoTheme?.cream ?? Theme.ink))
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 6) {
-                        Text(document.createdAt.challengeDay)
+                        Text(document.createdAt.formatted(.dateTime.day().month(.abbreviated)))
                         Text("·")
                         Image(systemName: document.category.symbol)
                             .foregroundStyle(document.category.color)

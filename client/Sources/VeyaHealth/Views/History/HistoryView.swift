@@ -91,7 +91,7 @@ struct HistoryView: View {
         }
         .skyBackground(.myHealth)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .task { ScoreHistory.update(in: context) }
         .onChange(of: length) { _, new in period = ReportPeriod.current(new) }
         .onChange(of: period) { _, _ in pdf = nil }
@@ -101,7 +101,8 @@ struct HistoryView: View {
     // MARK: Score
 
     private var shown: [ScoreSnapshot] {
-        guard let first = Calendar.current.date(byAdding: .day, value: -(range.rawValue - 1), to: Calendar.current.startOfDay(for: .now)) else { return snapshots }
+        // Snapshot days are keys: compared with keys.
+        let first = Day.adding(-(range.rawValue - 1), to: Day.today)
         return snapshots.filter { $0.day >= first }
     }
 
@@ -113,7 +114,7 @@ struct HistoryView: View {
         let best = list.max { $0.score < $1.score }
         let low = list.min { $0.score < $1.score }
         let average = list.isEmpty ? 0 : Double(list.map(\.score).reduce(0, +)) / Double(list.count)
-        let pick = selected.flatMap { day in list.first { $0.day == Day.key(for: day) } }
+        let pick = selected.flatMap { day in list.first { $0.day == Day.key(of: day) } }
         // The chart's floor and ceiling: the area fills down to the floor, not to 0.
         let floor = max(0, (low?.score ?? 50) - 10)
         let ceiling = min(100, (best?.score ?? 90) + 8)

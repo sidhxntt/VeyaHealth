@@ -103,6 +103,7 @@ struct ChallengeSetupView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ChallengeHeader(onBack: back)
+                .foregroundStyle((photoTheme?.cream ?? Theme.ink))
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -121,10 +122,18 @@ struct ChallengeSetupView: View {
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
-        }
-        .foregroundStyle((photoTheme?.cream ?? Theme.ink))
-        .skyBackground(.challenges, entrance: .zoom)
-        .safeAreaInset(edge: .bottom) {
+            // The page ends above the button and fades out there: the plan grows a row a step, and its last rows
+            // used to show through behind "Continue".
+            .mask {
+                VStack(spacing: 0) {
+                    Rectangle()
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 24)
+                }
+            }
+            .foregroundStyle((photoTheme?.cream ?? Theme.ink))
+
+            // Below the page, not over it (it was a bottom inset the page scrolled under).
             AsyncButton(
                 label: step == .review ? "Start challenge" : "Continue",
                 symbol: step == .review ? "flag.checkered" : "arrow.right",
@@ -141,12 +150,14 @@ struct ChallengeSetupView: View {
             .frame(maxWidth: .infinity)
             .missingInput(canContinue ? nil : missingNote)
             .padding(.horizontal, ScreenLayout.margin)
+            .padding(.top, 8)
             .padding(.bottom, 8)
             .animation(.snappy, value: canContinue)
             .animation(.snappy, value: step)
         }
+        .skyBackground(.challenges, entrance: .zoom)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .enableInjection()
     }
 
@@ -236,7 +247,7 @@ struct ChallengeSetupView: View {
             .padding(.bottom, 8)
 
             planRow("calendar", "Length", value: draft.goalDays.map { days in
-                let end = Calendar.current.date(byAdding: .day, value: days - 1, to: .now) ?? .now
+                let end = Day.calendar.date(byAdding: .day, value: days - 1, to: .now) ?? .now
                 return "\(days) days, until \(end.formatted(.dateTime.day().month(.abbreviated)))"
             }, accent: accent)
             if let goalDays = draft.goalDays {

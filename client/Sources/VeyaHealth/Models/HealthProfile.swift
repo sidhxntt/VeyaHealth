@@ -57,19 +57,20 @@ enum HealthProfileEngine {
         let goal = Double(MetricsSample.sleep.goalMinutes) / 60
         return goal > 0 ? goal : 8
     }
-    static let stepGoal = 10_000.0
+    static var stepGoal: Double { DailyGoals.steps } // Features › Daily goals (7 Dec); 10,000 by default
 
     /// The last `count` days, oldest first, ending today.
     static func days(count: Int, notes: [SymptomNote], medications: [Medication], ending: Date = .now) -> [DaySnapshot] {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let today = calendar.startOfDay(for: ending)
         return (0..<count).reversed().compactMap { offset -> DaySnapshot? in
             guard let day = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
             let sample = SampleDaily.values(for: day)
             let dayNotes = notes.filter { calendar.isDate($0.createdAt, inSameDayAs: day) }
-            let due = medications.filter { $0.isDue(on: day) }.reduce(0) { $0 + $1.times.count }
-            let taken = medications.filter { $0.isDue(on: day) }.reduce(0) { total, medication in
-                total + medication.times.filter { medication.log(at: $0, on: day)?.takenAt != nil }.count
+            let key = Day.key(of: day, calendar: calendar)
+            let due = medications.reduce(0) { $0 + $1.dueTimes(on: key).count }
+            let taken = medications.reduce(0) { total, medication in
+                total + medication.dueTimes(on: key).filter { medication.log(at: $0, on: key)?.takenAt != nil }.count
             }
             return DaySnapshot(
                 date: day,
@@ -241,7 +242,7 @@ enum HealthProfileEngine {
         summaries.append(HealthInsight(
             id: "summary-steps",
             text: "You averaged \(Int(steps.rounded()).formatted()) steps a day this week",
-            detail: "\(percent(min(steps / stepGoal, 1))) of 10,000 a day.",
+            detail: "\(percent(min(steps / stepGoal, 1))) of \(Int(stepGoal).formatted()) a day.",
             usesSampleData: true
         ))
 
@@ -253,7 +254,8 @@ enum HealthProfileEngine {
         summaries.append(HealthInsight(
             id: "summary-goals",
             text: goalText,
-            detail: "Your overall score is \(percent(score.overall)), rated \(score.status.lowercased()).",
+            // Not "your overall score": that name belongs to the Health Profile's score (CrossProfile), a different number.
+            detail: "This week's sleep, activity, symptoms and medicines come to \(percent(score.overall)), rated \(score.status.lowercased()). Your Health Profile score is worked out separately.",
             usesSampleData: false
         ))
 
@@ -277,8 +279,9 @@ enum HealthProfileEngine {
               best.value >= 0.8, worst.value <= 0.4, best.name != worst.name else { return nil }
         return HealthInsight(
             id: "mixed-signals",
-            text: "\(best.name) is going well, but \(worst.name.lowercased()) needs a look",
-            detail: "Your overall score averages them out: \(best.name.lowercased()) at \(percent(best.value)), \(worst.name.lowercased()) at \(percent(worst.value)).",
+            // "Symptoms are", "Sleep is": the names are plural or not (it read "Symptoms is going well", 18 Dec).
+            text: "\(best.name) \(best.name.hasSuffix("s") ? "are" : "is") going well, but \(worst.name.lowercased()) \(worst.name.hasSuffix("s") ? "need" : "needs") a look",
+            detail: "This week's score averages them out: \(best.name.lowercased()) at \(percent(best.value)), \(worst.name.lowercased()) at \(percent(worst.value)).",
             usesSampleData: false
         )
     }

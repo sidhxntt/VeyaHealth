@@ -169,7 +169,7 @@ async def seed(reset: bool) -> None:
         # Watch numbers: every day in the window, and today's detail.
         for day in metrics.days_around(today):
             added += await _upsert(session, user.id, "metric_day", day.isoformat(), metrics.day_values(day), replace=reset)
-        added += await _upsert(session, user.id, "metrics", "today", metrics.TODAY, replace=True)
+        added += await _upsert(session, user.id, "metrics", "today", metrics.today_detail(today), replace=True)
         await session.commit()
     print(f"Seeded {account['email']}: {added} records written ({'reset' if reset else 'missing ones only'}), dates moved {days} days.")
 

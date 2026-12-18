@@ -202,6 +202,32 @@ async def test_sign_in_with_google(client: AsyncClient, monkeypatch: pytest.Monk
     assert (await client.get("/v1/me", headers=bearer(response.json()))).json()["providers"] == ["google"]
 
 
+async def test_a_keys_outage_is_try_again_not_signed_out(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    class Unreachable:
+        def get_signing_key_from_jwt(self, token: str) -> None:
+            raise jwt.PyJWKClientConnectionError("Fail to fetch data from the url")
+
+    monkeypatch.setattr(get_settings(), "google_client_ids", ["ios-client.apps.googleusercontent.com"])
+    token = provider_token("https://accounts.google.com", "ios-client.apps.googleusercontent.com", sub="1098")
+    monkeypatch.setattr(identity, "_client", lambda url: Unreachable())
+    response = await client.post("/v1/auth/google", json={"id_token": token})
+    # Google's keys can't be fetched: the token may be fine. 503 with a wait, never 401 (which signs the app out).
+    assert response.status_code == 503 and response.headers["retry-after"] == "5"
+    assert "PyJWK" not in response.text and "url" not in response.text
+
+
+async def test_two_first_sign_ins_at_once_make_one_account(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "google_client_ids", ["ios-client.apps.googleusercontent.com"])
+    token = provider_token("https://accounts.google.com", "ios-client.apps.googleusercontent.com", sub="2207")
+    first, second = await asyncio.gather(
+        client.post("/v1/auth/google", json={"id_token": token}), client.post("/v1/auth/google", json={"id_token": token})
+    )
+    assert first.status_code == second.status_code == 200, (first.text, second.text)
+    assert first.json()["user_id"] == second.json()["user_id"]
+    async with SessionLocal() as session:
+        assert await session.scalar(select(func.count()).select_from(User)) == 1
+
+
 async def test_delete_account_removes_everything(client: AsyncClient) -> None:
     tokens = await sign_in(client)
     change = {"kind": "symptom_note", "id": "n1", "updated_at": "2026-11-17T10:00:00Z", "payload": {"text": "Headache"}}

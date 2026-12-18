@@ -110,9 +110,9 @@ struct SymptomRegistryView: View {
     private var eyebrowLine: String {
         let count = notes.count
         guard let last = notes.first else { return "No notes" }
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: last.createdAt), to: calendar.startOfDay(for: .now)).day ?? 0
-        let when = days == 0 ? "last today" : (days == 1 ? "last yesterday" : "last \(days) days ago")
+        let when = days == 0 ? "last today" : (days == 1 ? "last yesterday" : "last one \(days) days ago")
         return "\(count) note\(count == 1 ? "" : "s") · \(when)"
     }
 

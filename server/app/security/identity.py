@@ -20,6 +20,14 @@ class IdentityError(Exception):
     pass
 
 
+class IdentityUnavailable(IdentityError):
+    """Apple's or Google's keys couldn't be fetched: nothing is wrong with the sign-in, it can't be checked now."""
+
+
+# PyJWT raises this when the provider's key page can't be reached (older versions only have the general error).
+_KEYS_UNREACHABLE = getattr(jwt, "PyJWKClientConnectionError", None)
+
+
 @dataclass(frozen=True)
 class VerifiedIdentity:
     provider: str
@@ -44,6 +52,8 @@ def _decode(token: str, keys_url: str, audience: list[str], issuers: tuple[str, 
         key = _client(keys_url).get_signing_key_from_jwt(token)
         claims = jwt.decode(token, key.key, algorithms=["RS256"], audience=audience, options={"require": ["exp", "iat", "sub", "iss"]})
     except jwt.PyJWTError as error:
+        if _KEYS_UNREACHABLE is not None and isinstance(error, _KEYS_UNREACHABLE):
+            raise IdentityUnavailable("Sign-in can't be checked right now. Try again in a moment.") from error
         raise IdentityError(f"Invalid identity token: {error}") from error
     if claims.get("iss") not in issuers:
         raise IdentityError("Invalid identity token issuer")

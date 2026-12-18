@@ -60,6 +60,52 @@ struct SyncJournal: Codable, Equatable {
     /// Keeps only the profile and settings: what's left after the local database had to be started again.
     mutating func dropRecords() { entries = [:] }
 
+    // MARK: One save
+
+    /// What one save changes, read before it's saved (while a deleted record can still be read).
+    struct Changes: Equatable, Sendable {
+        /// "kind/id" → fingerprint, for what was inserted or changed.
+        var saved: [String: String] = [:]
+        /// "kind/id" of what was deleted, with the logs a deletion takes along.
+        var deleted: [String] = []
+
+        var isEmpty: Bool { saved.isEmpty && deleted.isEmpty }
+
+        init(saved: [String: String] = [:], deleted: [String] = []) {
+            self.saved = saved
+            self.deleted = deleted
+        }
+
+        @MainActor
+        init(of context: ModelContext) {
+            for model in context.insertedModelsArray + context.changedModelsArray {
+                guard let item = SyncRecords.item(for: model) else { continue }
+                saved[SyncEngine.key(item.kind, item.id)] = SyncRecords.fingerprint(item.payload)
+            }
+            for model in context.deletedModelsArray {
+                guard let item = SyncRecords.item(for: model) else { continue }
+                deleted += [SyncEngine.key(item.kind, item.id)] + SyncRecords.cascade(of: model)
+            }
+        }
+    }
+
+    /// Writes one save's changes, each stamped `date`: what was saved (unless it's back to what the server has,
+    /// `sent`, as after a pull), then what was deleted. Returns whether there was anything.
+    @discardableResult
+    mutating func record(_ changes: Changes, at date: Date, sent: [String: String]) -> Bool {
+        for (key, print) in changes.saved {
+            if sent[key] == print {
+                if entry(key) != nil { drop(key) }
+            } else {
+                changed(key, at: date)
+            }
+        }
+        for key in changes.deleted {
+            deleted(key, at: date, wasSent: sent[key] != nil)
+        }
+        return !changes.isEmpty
+    }
+
     // MARK: Storage
 
     private static var url: URL { URL.applicationSupportDirectory.appending(path: "sync-journal.json") }
@@ -86,6 +132,9 @@ actor SyncScanner {
     func fingerprints() -> [String: String] {
         SyncRecords.all(in: modelContext).mapValues { SyncRecords.fingerprint($0.payload) }
     }
+
+    /// "kind/id" of records with kept fields this version now writes itself (`SyncRecords.learned`).
+    func learned() -> [String] { SyncRecords.learned(in: modelContext) }
 }
 
 /// What a push turned down for good (`skipped` in the server's reply), as the engine acts on it. Pure, for the tests.

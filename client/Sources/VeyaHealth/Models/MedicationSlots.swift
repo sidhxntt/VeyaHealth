@@ -58,7 +58,7 @@ extension Medication {
 
     // MARK: Logs
 
-    /// Logs on `date` that belong to `slot` (not counting ones deleted but not saved yet).
+    /// Logs on `date` (a day key) that belong to `slot` (not counting ones deleted but not saved yet).
     func logs(for slot: DoseSlotTime, on date: Date) -> [DoseLog] {
         let others = Set(slots.map(\.id)).subtracting([slot.id])
         return logs(on: date).filter { !$0.isDeleted && Medication.matches(logSlot: $0.slotID, logMinute: $0.minute, slot: slot, otherSlotIDs: others) }
@@ -94,7 +94,7 @@ extension Medication {
         }
     }
 
-    /// Marks a dose taken or skipped and returns its log. With `toggle` (a tap in the app), marking a dose
+    /// Marks the dose at `slot` on the day `date` (a key) taken or skipped, and returns its log. With `toggle` (a tap in the app), marking a dose
     /// the way it already is clears it, and returns nil.
     @discardableResult
     func mark(_ slot: DoseSlotTime, on date: Date, taken: Bool, at now: Date = .now, toggle: Bool, in context: ModelContext) -> DoseLog? {
@@ -153,24 +153,125 @@ extension Medication {
     /// Taken now: not stopped, and its course (if it has a set number of days) hasn't ended.
     var isActive: Bool {
         if archivedAt != nil { return false }
-        guard durationDays > 0 else { return true }
-        return Day.today < Day.adding(durationDays, to: Day.key(for: startDate))
+        guard let last = courseLastDay else { return true }
+        return Day.today <= last
     }
 
-    /// Stops it: no more reminders and nothing due from today, while its dose history stays. The course also
-    /// ends today, so a phone on an older version (which doesn't know `archivedAt`) stops reminding too.
+    /// Stops it: no more reminders and nothing due from today, while its dose history stays. Its course is kept
+    /// (`stoppedCourseDays`) for "Take it again", and `durationDays` ends today, so a phone on an older version
+    /// (which doesn't know `archivedAt`) stops reminding too.
     func archive(at now: Date = Day.now) {
+        if archivedAt == nil { stoppedCourseDays = durationDays }
         archivedAt = now
         remindersOn = false
-        let days = Day.distance(from: Day.key(for: startDate), to: Day.key(for: now))
+        let days = Day.distance(from: Day.key(fromKey: startDate), to: Day.key(of: now))
         if durationDays == 0 || durationDays > days { durationDays = max(days, 1) }
     }
 
-    /// Taking it again, ongoing from today's schedule. Reminders come back on if it has dose times.
-    func resume() {
+    /// Taking it again. An ongoing medicine carries on ongoing. A course carries on with the doses it had left
+    /// when it was stopped, from the next one due now, so it still ends after its full number; one that had
+    /// finished runs its course again in full. Nothing is due in the break, nor in any earlier one (`breaks`), and
+    /// the end has already moved on for those. Reminders come back on if it has dose times.
+    func resume(at now: Date = Day.now) {
+        let here = DosePoint(now)
+        let stopped = archivedAt
+        let days = stopped == nil ? durationDays : stoppedCourseDays
         archivedAt = nil
-        durationDays = 0
+        stoppedCourseDays = 0
         remindersOn = schedule != .asNeeded && !times.isEmpty
+        durationDays = days
+        guard days > 0, let end = courseEnd else {
+            durationDays = 0
+            if let stopped { addBreak(from: stopped, until: now) }
+            return
+        }
+        // The break: from the stop (or the course's end, when it had finished) to now.
+        let from = min(stopped.map { DosePoint($0) } ?? end, here)
+        var left = courseDoses(from: from, to: end)
+        if left == 0 { left = courseDoses(from: courseStart, to: end) }
+        addBreak(from: stopped.map { min($0, now) } ?? Day.time(from.minute, on: from.day), until: now)
+        guard left > 0 else { return }
+        setCourseEnd(courseEnd(holding: left, from: here))
+    }
+
+    /// Adds a break to the list (taking in one only `pausedFrom`/`pausedUntil` held), and writes it there too as
+    /// the last one, for phones on an older version. An empty one (nothing was stopped) is left out.
+    private func addBreak(from: Date, until: Date) {
+        guard from < until else { return }
+        let all = breaks + [(from: from, until: until)]
+        pauseTimes = all.flatMap { [$0.from.timeIntervalSince1970, $0.until.timeIntervalSince1970] }
+        pausedFrom = from
+        pausedUntil = until
+    }
+
+    /// The days of its course still to take from `today` (a key) to its last dose: days with a dose in the course
+    /// and not in a break. nil when ongoing, 0 once it's stopped or done.
+    func courseDaysLeft(from today: Date = Day.today) -> Int? {
+        guard let end = courseEnd else { return nil }
+        guard archivedAt == nil else { return 0 }
+        let pauses = self.pauses
+        var count = 0
+        var day = max(Day.key(fromKey: today), Day.key(fromKey: startDate))
+        while day <= end.day {
+            let any = countsDay(day) && courseTimes.contains { minute in
+                let dose = DosePoint(day: day, minute: minute)
+                return dose >= courseStart && dose < end && !pauses.contains { $0.contains(dose) }
+            }
+            if any { count += 1 }
+            day = Day.adding(1, to: day)
+        }
+        return count
+    }
+
+    /// The times a course counts doses at: an as-needed one counts days.
+    private var courseTimes: [Int] {
+        schedule == .asNeeded || times.isEmpty ? [0] : times.sorted()
+    }
+
+    private func countsDay(_ day: Date) -> Bool {
+        schedule == .asNeeded || isScheduled(on: day)
+    }
+
+    /// The course's doses from `from` up to `to`, not counting any break.
+    private func courseDoses(from: DosePoint, to: DosePoint) -> Int {
+        guard from < to else { return 0 }
+        let pauses = self.pauses
+        var count = 0
+        var day = from.day
+        while day <= to.day {
+            if countsDay(day) {
+                count += courseTimes.filter { minute in
+                    let dose = DosePoint(day: day, minute: minute)
+                    return dose >= from && dose < to && !pauses.contains { $0.contains(dose) }
+                }.count
+            }
+            day = Day.adding(1, to: day)
+        }
+        return count
+    }
+
+    /// Just after the `count`th dose from `from`.
+    private func courseEnd(holding count: Int, from: DosePoint) -> DosePoint {
+        var left = count
+        var day = from.day
+        // Ten years at most, so a schedule with no doses can't loop for ever.
+        for _ in 0..<3660 {
+            if countsDay(day) {
+                for minute in courseTimes where DosePoint(day: day, minute: minute) >= from {
+                    left -= 1
+                    if left == 0 { return DosePoint(day: day, minute: minute + 1) }
+                }
+            }
+            day = Day.adding(1, to: day)
+        }
+        return DosePoint(day: day, minute: 0)
+    }
+
+    /// Stores `end` as days from the start day and a minute of the last one (below 0 when it's the start day).
+    private func setCourseEnd(_ end: DosePoint) {
+        let days = Day.distance(from: Day.key(fromKey: startDate), to: end.day)
+        durationDays = max(days, 1)
+        endMinute = end.minute - (durationDays - days) * 1440
     }
 
     /// As-needed doses taken on `date`.
@@ -205,11 +306,19 @@ extension Medication {
 
 /// The fields added after the first release, in the medicine's and the log's sync payloads (SyncRecords merges
 /// them in, and applies them back). They live here so the model and its wire format change together. A phone
-/// on an older version keeps working without them: dose ids fall back to "t<minute>", and a stopped medicine's
-/// course ends the day it was stopped.
+/// on an older version keeps working without them: dose ids fall back to "t<minute>", a stopped medicine's
+/// course ends the day it was stopped, and a course counts whole days from its start day. "pauses" is every break
+/// as [[from, until], …] in wire dates; an older phone keeps it untouched (SyncUnknown) and sees only the last
+/// break, in "pausedFrom"/"pausedUntil". One it takes again writes only those two, and `breaks` adds that break on.
 extension Medication {
     var syncExtras: JSON {
-        ["slotIDs": slotIDs, "maxPerDay": maxPerDay, "intervalHours": intervalHours, "archivedAt": WireDate.optional(archivedAt)]
+        var extras: JSON = ["slotIDs": slotIDs, "maxPerDay": maxPerDay, "intervalHours": intervalHours, "archivedAt": WireDate.optional(archivedAt),
+                            "startMinute": startMinute, "endMinute": endMinute, "pausedFrom": WireDate.optional(pausedFrom),
+                            "pausedUntil": WireDate.optional(pausedUntil), "stoppedCourseDays": stoppedCourseDays]
+        // Only with a break, so a medicine never stopped sends what it did before (breaks are never taken away).
+        let breaks = self.breaks
+        if !breaks.isEmpty { extras["pauses"] = breaks.map { [WireDate.string($0.from), WireDate.string($0.until)] } }
+        return extras
     }
 
     func applySyncExtras(_ p: Payload) {
@@ -217,6 +326,18 @@ extension Medication {
         maxPerDay = p.int("maxPerDay", maxPerDay)
         intervalHours = p.int("intervalHours", intervalHours)
         archivedAt = p.optionalDate("archivedAt", archivedAt)
+        startMinute = p.int("startMinute", startMinute)
+        endMinute = p.int("endMinute", endMinute)
+        pausedFrom = p.optionalDate("pausedFrom", pausedFrom)
+        pausedUntil = p.optionalDate("pausedUntil", pausedUntil)
+        stoppedCourseDays = p.int("stoppedCourseDays", stoppedCourseDays)
+        // Without the list (an older phone's payload), what's here stays.
+        if let list = p.raw["pauses"] as? [[Any]] {
+            pauseTimes = list.flatMap { pair -> [Double] in
+                guard pair.count == 2, let from = WireDate.date(pair[0]), let until = WireDate.date(pair[1]) else { return [] }
+                return [from.timeIntervalSince1970, until.timeIntervalSince1970]
+            }
+        }
     }
 }
 

@@ -35,12 +35,12 @@ struct ThoughtStickersCard: View {
                 HStack {
                     Label("Today's thought", systemImage: "quote.opening")
                         .font(Typography.caption)
-                        .foregroundStyle(photoTheme == nil ? MindStyle.deep : MindStyle.light)
+                        .foregroundStyle(photoTheme.map { $0.light ? MindStyle.deep : MindStyle.light } ?? MindStyle.deep)
                     Spacer()
                     Button(action: onAnother) {
                         Label("Another", systemImage: "arrow.triangle.2.circlepath")
                             .font(Typography.caption)
-                            .foregroundStyle(photoTheme == nil ? MindStyle.deep : MindStyle.light)
+                            .foregroundStyle(photoTheme.map { $0.light ? MindStyle.deep : MindStyle.light } ?? MindStyle.deep)
                     }
                     .buttonStyle(.plain)
                 }

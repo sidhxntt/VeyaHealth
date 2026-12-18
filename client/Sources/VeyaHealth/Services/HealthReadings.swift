@@ -45,18 +45,49 @@ enum HealthReadings {
         return Date.now.timeIntervalSince1970 - last > 600
     }
 
+    /// Everything Apple Health can hold that Daily Metrics shows (7 Dec: all of it). Asking for a type doesn't
+    /// mean it exists: each person's iPhone, watch and other apps record only some, and the screens show only
+    /// what came back.
     private static var quantityReads: [HKQuantityTypeIdentifier] {
-        [.stepCount, .restingHeartRate, .heartRate, .activeEnergyBurned, .appleExerciseTime, .distanceWalkingRunning, .flightsClimbed,
-         .heartRateVariabilitySDNN, .oxygenSaturation, .respiratoryRate]
+        [
+            // Activity
+            .stepCount, .activeEnergyBurned, .basalEnergyBurned, .appleExerciseTime, .appleStandTime, .appleMoveTime,
+            .distanceWalkingRunning, .distanceCycling, .distanceSwimming, .flightsClimbed, .physicalEffort, .timeInDaylight,
+            // Heart and vitals
+            .restingHeartRate, .heartRate, .walkingHeartRateAverage, .heartRateVariabilitySDNN, .heartRateRecoveryOneMinute,
+            .vo2Max, .atrialFibrillationBurden, .oxygenSaturation, .respiratoryRate, .bloodPressureSystolic, .bloodPressureDiastolic,
+            .bloodGlucose, .bodyTemperature,
+            // Sleep
+            .appleSleepingWristTemperature, .appleSleepingBreathingDisturbances,
+            // Mobility
+            .walkingSpeed, .walkingStepLength, .walkingAsymmetryPercentage, .walkingDoubleSupportPercentage, .appleWalkingSteadiness,
+            .stairAscentSpeed, .stairDescentSpeed, .sixMinuteWalkTestDistance,
+            // Hearing and water
+            .environmentalAudioExposure, .headphoneAudioExposure, .dietaryWater,
+        ]
+    }
+
+    private static var categoryReads: [HKCategoryTypeIdentifier] {
+        [.sleepAnalysis, .appleStandHour, .highHeartRateEvent, .lowHeartRateEvent, .irregularHeartRhythmEvent, .sleepApneaEvent, .mindfulSession]
     }
 
     private static var readTypes: Set<HKObjectType> {
         var types = Set<HKObjectType>(quantityReads.map { HKQuantityType($0) })
-        types.insert(HKCategoryType(.sleepAnalysis))
-        types.insert(HKCategoryType(.appleStandHour))
+        for id in categoryReads { types.insert(HKCategoryType(id)) }
         types.insert(HKObjectType.activitySummaryType())
         types.insert(HKObjectType.workoutType())
+        types.insert(HKSampleType.stateOfMindType())
         return types
+    }
+
+    /// Connected before Daily Metrics read everything (7 Dec): Apple Health's sheet again, once, for the new
+    /// kinds only (it lists just those). Called as Daily Metrics opens, never in the background.
+    @MainActor
+    static func askForNewKinds() async {
+        guard isAvailable, asked, UserDefaults.standard.bool(forKey: ProfileKeys.watchConnected) else { return }
+        guard (try? await store.statusForAuthorizationRequest(toShare: [], read: readTypes)) == .shouldRequest else { return }
+        _ = try? await store.requestAuthorization(toShare: [], read: readTypes)
+        _ = await refresh(force: true)
     }
 
     /// Shows Apple Health's sheet (once per iPhone), then reads. The person taps Connect first.
@@ -123,7 +154,7 @@ private struct Reader: Sendable {
         var locked = false
     }
 
-    private var calendar: Calendar { Calendar.current }
+    private var calendar: Calendar { Day.calendar }
 
     func read(sleepGoalMinutes: Int) async -> Result {
         var result = Result()
@@ -159,6 +190,7 @@ private struct Reader: Sendable {
             detail.bedtime = lastNight.start.formatted(date: .omitted, time: .shortened)
             detail.wakeTime = lastNight.end.formatted(date: .omitted, time: .shortened)
             detail.awakenings = lastNight.awakenings
+            detail.fellAsleepIn = lastNight.fellAsleep ?? 0
             detail.stageShares = [
                 .init(name: "Deep", minutes: Int(lastNight.deep.rounded()), color: "green"),
                 .init(name: "Core", minutes: Int(lastNight.core.rounded()), color: "yellow"),
@@ -184,6 +216,7 @@ private struct Reader: Sendable {
         var exercise = summary?.exercise ?? 0
         if summary == nil { exercise = await total(.appleExerciseTime, .minute(), from: today, to: now) ?? 0 }
         let stand = summary?.stand ?? 0
+        detail.ringsFromWatch = summary != nil
         let moveGoal = summary?.moveGoal ?? 500, exerciseGoal = summary?.exerciseGoal ?? 30, standGoal = summary?.standGoal ?? 12
         let distance = (await total(.distanceWalkingRunning, .meterUnit(with: .kilo), from: today, to: now)) ?? 0
         let flights = (await total(.flightsClimbed, .count(), from: today, to: now)) ?? 0
@@ -195,7 +228,7 @@ private struct Reader: Sendable {
         ]
         func share(_ value: Double, _ goal: Double) -> Double { goal > 0 ? min(value / goal, 1.5) : 0 }
         detail.activity = [
-            .init(name: "Steps", progress: share(stepsToday, 10_000), color: "blue"),
+            .init(name: "Steps", progress: share(stepsToday, DailyGoals.steps), color: "blue"),
             .init(name: "Active\nenergy", progress: share(move, moveGoal), color: "orange"),
             .init(name: "Exercise\ntime", progress: share(exercise, exerciseGoal), color: "purple"),
             .init(name: "Stand\nhours", progress: share(stand, standGoal), color: "red"),
@@ -247,6 +280,12 @@ private struct Reader: Sendable {
         }
         detail.vitalTrends = vitals
         if !vitals.isEmpty { result.found = true }
+
+        await more(into: &detail, nights: nights, sleepGoalMinutes: sleepGoalMinutes, today: today, now: now, week: week)
+        if detail.sleepScore != nil || !(detail.activityMore ?? []).isEmpty || !(detail.mobility ?? []).isEmpty
+            || !(detail.mindHearing ?? []).isEmpty || detail.vitalTrends.count > vitals.count || !detail.overnight.isEmpty {
+            result.found = true
+        }
 
         result.detail = detail
         return result
@@ -364,6 +403,8 @@ private struct Reader: Sendable {
         var awake: Double = 0
         var awakenings = 0
         var hypnogram: [Int] = []
+        /// Minutes from getting into bed to sleep; nil when nothing recorded being in bed.
+        var fellAsleep: Int?
     }
 
     /// Each night, keyed by the day it ended (the morning woken on). When a watch and the iPhone
@@ -401,6 +442,8 @@ private struct Reader: Sendable {
         var night = Night(start: first, end: last, asleepMinutes: 0, inBedMinutes: last.timeIntervalSince(first) / 60)
         var asleepStart: Date?
         var asleepEnd: Date?
+        /// When the person got into bed, if a source recorded "in bed" (most iPhones' Sleep Schedule and some apps do).
+        var inBedStart: Date?
         var stages: [(start: Date, end: Date, stage: Int)] = []
         for sample in samples.sorted(by: { $0.startDate < $1.startDate }) {
             let minutes = sample.endDate.timeIntervalSince(sample.startDate) / 60
@@ -410,6 +453,7 @@ private struct Reader: Sendable {
             case .asleepCore, .asleepUnspecified: night.core += minutes; stages.append((sample.startDate, sample.endDate, 1))
             case .asleepREM: night.rem += minutes; stages.append((sample.startDate, sample.endDate, 2))
             case .awake: night.awake += minutes; night.awakenings += 1; stages.append((sample.startDate, sample.endDate, 3))
+            case .inBed: inBedStart = min(inBedStart ?? sample.startDate, sample.startDate); continue
             default: continue
             }
             if value != .awake {
@@ -419,6 +463,10 @@ private struct Reader: Sendable {
             }
         }
         if let asleepStart, let asleepEnd {
+            // Fell asleep: from getting into bed to the first sleep, only when "in bed" was recorded.
+            if let inBedStart, asleepStart > inBedStart {
+                night.fellAsleep = Int((asleepStart.timeIntervalSince(inBedStart) / 60).rounded())
+            }
             night.start = min(night.start, asleepStart)
             night.end = max(night.end, asleepEnd)
         }
@@ -483,5 +531,299 @@ private struct Reader: Sendable {
         }
         if let peak = out.active.indices.max(by: { out.active[$0] < out.active[$1] }) { out.highlight = peak }
         return out
+    }
+}
+
+// MARK: - Everything else Apple Health has (7 Dec)
+
+// Every reading here is optional: it's added only when Apple Health returned samples for it in its window,
+// so a person with an iPhone alone, an older watch or no third-party apps sees only what they have.
+
+private extension Reader {
+    typealias Vital = MetricsDetailData.Vital
+
+    func more(into detail: inout MetricsDetailData, nights: [String: Night], sleepGoalMinutes: Int, today: Date, now: Date, week: [Date]) async {
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? now
+        let weekStart = week.first ?? today
+        let monthStart = calendar.date(byAdding: .day, value: -30, to: today) ?? today
+        let seasonStart = calendar.date(byAdding: .day, value: -90, to: today) ?? today
+        var ignored = false
+        func series(_ values: [String: Double]) -> [Double] { week.map { values[MetricsData.key($0)] ?? 0 } }
+        let bpm = HKUnit.count().unitDivided(by: .minute())
+
+        // Sleep: the score, and what was measured while asleep.
+        detail.sleepScore = sleepScore(nights: nights, goalMinutes: sleepGoalMinutes, today: today)
+        var overnight: [Vital] = []
+        if let night = nights[MetricsData.key(today)] {
+            if let value = await average(.heartRate, bpm, from: night.start, to: night.end) {
+                overnight.append(Vital(name: "Heart rate asleep", value: "\(Int(value.rounded()))", unit: "bpm", normal: "Average while asleep", status: "",
+                                       symbol: "heart.fill", color: "red", week: []))
+            }
+            if let value = await average(.respiratoryRate, bpm, from: night.start, to: night.end) {
+                overnight.append(Vital(name: "Breathing asleep", value: value.formatted(.number.precision(.fractionLength(0...1))), unit: "/min",
+                                       normal: "Typical 12–20", status: "", symbol: "lungs.fill", color: "blue", week: []))
+            }
+            if let value = await average(.oxygenSaturation, .percent(), from: night.start, to: night.end) {
+                overnight.append(Vital(name: "Blood oxygen asleep", value: "\(Int((value * 100).rounded()))", unit: "%", normal: "Typical 95–100", status: "",
+                                       symbol: "drop.fill", color: "orange", week: []))
+            }
+        }
+        // Wrist temperature as Apple shows it: last night against your own usual (from three earlier nights).
+        let wrist = await daily(.appleSleepingWristTemperature, .degreeCelsius(), options: .discreteAverage, from: monthStart, to: tomorrow, locked: &ignored)
+        if let last = wrist.keys.max(), let value = wrist[last], last >= MetricsData.key(weekStart) {
+            let earlier = wrist.filter { $0.key < last }.map(\.value)
+            let weekValues = series(wrist)
+            if earlier.count >= 3 {
+                let change = value - earlier.reduce(0, +) / Double(earlier.count)
+                let text = (change >= 0 ? "+" : "−") + abs(change).formatted(.number.precision(.fractionLength(1)))
+                overnight.append(Vital(name: "Wrist temperature", value: text, unit: "°C", normal: "Against your usual", status: "",
+                                       symbol: "thermometer.medium", color: "orange", week: weekValues))
+            } else {
+                overnight.append(Vital(name: "Wrist temperature", value: value.formatted(.number.precision(.fractionLength(1))), unit: "°C",
+                                       normal: "Your usual shows after a few nights", status: "", symbol: "thermometer.medium", color: "orange", week: weekValues))
+            }
+        }
+        let disturbances = await daily(.appleSleepingBreathingDisturbances, .count(), options: .discreteAverage, from: monthStart, to: tomorrow, locked: &ignored)
+        if let last = disturbances.keys.max(), let value = disturbances[last], last >= MetricsData.key(weekStart) {
+            overnight.append(Vital(name: "Breathing disturbances", value: value.formatted(.number.precision(.fractionLength(0...1))), unit: "/h",
+                                   normal: "While asleep", status: "", symbol: "lungs", color: "purple", week: series(disturbances)))
+        }
+        if !overnight.isEmpty { detail.overnight = overnight }
+
+        // Heart and vitals: added to the rows after resting heart rate, HRV, blood oxygen and breathing.
+        let walking = await daily(.walkingHeartRateAverage, bpm, options: .discreteAverage, from: weekStart, to: tomorrow, locked: &ignored)
+        if let value = latestValue(walking, endingOn: today) {
+            detail.vitalTrends.append(Vital(name: "Walking heart rate", value: "\(Int(value.rounded()))", unit: "bpm", normal: "Average while walking",
+                                            status: "", symbol: "figure.walk", color: "red", week: series(walking)))
+        }
+        if case let (value, date)? = await latest(.heartRateRecoveryOneMinute, bpm, since: monthStart) {
+            detail.vitalTrends.append(Vital(name: "Heart rate recovery", value: "\(Int(value.rounded()))", unit: "bpm", normal: "Drop 1 min after a workout · \(short(date))",
+                                            status: "", symbol: "arrow.down.heart.fill", color: "red", week: []))
+        }
+        if case let (value, date)? = await latest(.vo2Max, HKUnit(from: "ml/kg*min"), since: seasonStart) {
+            detail.vitalTrends.append(Vital(name: "Cardio fitness", value: value.formatted(.number.precision(.fractionLength(1))), unit: "VO₂ max",
+                                            normal: "Measured \(short(date))", status: "", symbol: "figure.run", color: "green", week: []))
+        }
+        if case let (systolic, date)? = await latest(.bloodPressureSystolic, .millimeterOfMercury(), since: monthStart),
+           case let (diastolic, _)? = await latest(.bloodPressureDiastolic, .millimeterOfMercury(), since: monthStart) {
+            let status = systolic < 120 && diastolic < 80 ? "Normal" : systolic < 130 && diastolic < 80 ? "Elevated" : "High"
+            detail.vitalTrends.append(Vital(name: "Blood pressure", value: "\(Int(systolic.rounded()))/\(Int(diastolic.rounded()))", unit: "mmHg",
+                                            normal: "Under 120/80 · \(short(date))", status: status, symbol: "heart.text.square.fill", color: "red", week: []))
+        }
+        if case let (value, date)? = await latest(.bloodGlucose, HKUnit(from: "mg/dL"), since: monthStart) {
+            detail.vitalTrends.append(Vital(name: "Blood glucose", value: "\(Int(value.rounded()))", unit: "mg/dL", normal: "Latest reading · \(short(date))",
+                                            status: "", symbol: "drop.halffull", color: "purple", week: []))
+        }
+        if case let (value, date)? = await latest(.bodyTemperature, .degreeCelsius(), since: monthStart) {
+            detail.vitalTrends.append(Vital(name: "Body temperature", value: value.formatted(.number.precision(.fractionLength(1))), unit: "°C",
+                                            normal: "Typical 36.1–37.2 · \(short(date))", status: (36.1...37.2).contains(value) ? "Normal" : "Check",
+                                            symbol: "thermometer.medium", color: "orange", week: []))
+        }
+        if case let (value, date)? = await latest(.atrialFibrillationBurden, .percent(), since: monthStart) {
+            let percent = value * 100
+            detail.vitalTrends.append(Vital(name: "AFib history", value: percent < 2 ? "Under 2" : "\(Int(percent.rounded()))", unit: "%",
+                                            normal: "Time in AFib · week of \(short(date))", status: "", symbol: "waveform.path.ecg.rectangle.fill", color: "red", week: []))
+        }
+
+        // Heart alerts over the last 30 days: only the ones that happened.
+        var alerts: [MetricsDetailData.Alert] = []
+        let kinds: [(HKCategoryTypeIdentifier, String, String, String)] = [
+            (.highHeartRateEvent, "High heart rate", "Above your alert while resting", "arrow.up.heart.fill"),
+            (.lowHeartRateEvent, "Low heart rate", "Below your alert", "arrow.down.heart.fill"),
+            (.irregularHeartRhythmEvent, "Irregular rhythm", "Possible AFib, worth showing your doctor", "waveform.path.ecg"),
+            (.sleepApneaEvent, "Sleep apnoea", "Signs of breathing disturbances while asleep", "lungs.fill"),
+        ]
+        for (id, name, detailText, symbol) in kinds {
+            let count = await events(id, since: monthStart)
+            if count > 0 { alerts.append(.init(name: name, detail: detailText, symbol: symbol, color: "red", count: count)) }
+        }
+        detail.heartAlerts = alerts.isEmpty ? nil : alerts
+
+        // Activity: today's other numbers.
+        var activity: [Vital] = []
+        func todayTile(_ id: HKQuantityTypeIdentifier, _ unit: HKUnit, scale: Double = 1, name: String, unitLabel: String, note: String,
+                       symbol: String, color: String, digits: Int = 0) async {
+            guard let value = await total(id, unit, from: today, to: now), value > 0 else { return }
+            let shown = value * scale
+            activity.append(Vital(name: name, value: digits == 0 ? Int(shown.rounded()).formatted() : shown.formatted(.number.precision(.fractionLength(digits))),
+                                  unit: unitLabel, normal: note, status: "", symbol: symbol, color: color, week: []))
+        }
+        await todayTile(.basalEnergyBurned, .kilocalorie(), name: "Resting energy", unitLabel: "kcal", note: "Burned at rest", symbol: "bed.double.fill", color: "orange")
+        await todayTile(.appleStandTime, .minute(), name: "Stand", unitLabel: "min", note: "Time standing", symbol: "figure.stand", color: "blue")
+        await todayTile(.appleMoveTime, .minute(), name: "Move time", unitLabel: "min", note: "Moving today", symbol: "figure.walk.motion", color: "orange")
+        await todayTile(.distanceCycling, .meterUnit(with: .kilo), name: "Cycling", unitLabel: "km", note: "Distance today", symbol: "figure.outdoor.cycle", color: "green", digits: 1)
+        await todayTile(.distanceSwimming, .meter(), name: "Swimming", unitLabel: "m", note: "Distance today", symbol: "figure.pool.swim", color: "blue")
+        await todayTile(.timeInDaylight, .minute(), name: "Daylight", unitLabel: "min", note: "Time outdoors in daylight", symbol: "sun.max.fill", color: "yellow")
+        let effortUnit = HKUnit.kilocalorie().unitDivided(by: HKUnit.gramUnit(with: .kilo).unitMultiplied(by: .hour()))
+        if let value = await average(.physicalEffort, effortUnit, from: today, to: now) {
+            activity.append(Vital(name: "Physical effort", value: value.formatted(.number.precision(.fractionLength(1))), unit: "METs", normal: "Average today",
+                                  status: "", symbol: "bolt.heart.fill", color: "purple", week: []))
+        }
+        detail.activityMore = activity.isEmpty ? nil : activity
+
+        // Mobility: the iPhone measures these while you walk with it; most update every few days.
+        var mobility: [Vital] = []
+        let speedUnit = HKUnit.meter().unitDivided(by: .second())
+        let walkingSpeed = await daily(.walkingSpeed, speedUnit, options: .discreteAverage, from: monthStart, to: tomorrow, locked: &ignored)
+        if let value = latest(of: walkingSpeed) {
+            mobility.append(Vital(name: "Walking speed", value: (value * 3.6).formatted(.number.precision(.fractionLength(1))), unit: "km/h",
+                                  normal: "Your usual pace", status: "", symbol: "figure.walk", color: "green", week: series(walkingSpeed)))
+        }
+        let stepLength = await daily(.walkingStepLength, .meter(), options: .discreteAverage, from: monthStart, to: tomorrow, locked: &ignored)
+        if let value = latest(of: stepLength) {
+            mobility.append(Vital(name: "Step length", value: "\(Int((value * 100).rounded()))", unit: "cm", normal: "Average stride", status: "",
+                                  symbol: "shoeprints.fill", color: "blue", week: series(stepLength)))
+        }
+        let asymmetry = await daily(.walkingAsymmetryPercentage, .percent(), options: .discreteAverage, from: monthStart, to: tomorrow, locked: &ignored)
+        if let value = latest(of: asymmetry) {
+            let percent = value * 100
+            mobility.append(Vital(name: "Walking asymmetry", value: percent.formatted(.number.precision(.fractionLength(0...1))), unit: "%",
+                                  normal: "Typical under 10", status: percent < 10 ? "Normal" : "Check", symbol: "arrow.left.and.right", color: "purple", week: series(asymmetry)))
+        }
+        let support = await daily(.walkingDoubleSupportPercentage, .percent(), options: .discreteAverage, from: monthStart, to: tomorrow, locked: &ignored)
+        if let value = latest(of: support) {
+            let percent = value * 100
+            mobility.append(Vital(name: "Double support time", value: percent.formatted(.number.precision(.fractionLength(0...1))), unit: "%",
+                                  normal: "Typical 20–40", status: (20...40).contains(percent) ? "Normal" : "Check", symbol: "figure.stand.line.dotted.figure.stand", color: "yellow", week: series(support)))
+        }
+        if case let (value, date)? = await latest(.appleWalkingSteadiness, .percent(), since: seasonStart) {
+            let percent = value * 100
+            mobility.append(Vital(name: "Walking steadiness", value: "\(Int(percent.rounded()))", unit: "%", normal: "Measured \(short(date))",
+                                  status: percent >= 40 ? "OK" : percent >= 20 ? "Low" : "Very low", symbol: "figure.walk.diamond.fill", color: "green", week: []))
+        }
+        if case let (value, date)? = await latest(.stairAscentSpeed, speedUnit, since: monthStart) {
+            mobility.append(Vital(name: "Stair speed up", value: value.formatted(.number.precision(.fractionLength(2))), unit: "m/s", normal: "Measured \(short(date))",
+                                  status: "", symbol: "figure.stairs", color: "orange", week: []))
+        }
+        if case let (value, date)? = await latest(.stairDescentSpeed, speedUnit, since: monthStart) {
+            mobility.append(Vital(name: "Stair speed down", value: value.formatted(.number.precision(.fractionLength(2))), unit: "m/s", normal: "Measured \(short(date))",
+                                  status: "", symbol: "figure.stairs", color: "orange", week: []))
+        }
+        if case let (value, date)? = await latest(.sixMinuteWalkTestDistance, .meter(), since: seasonStart) {
+            mobility.append(Vital(name: "Six-minute walk", value: "\(Int(value.rounded()))", unit: "m", normal: "Estimated \(short(date))",
+                                  status: "", symbol: "figure.walk.circle.fill", color: "green", week: []))
+        }
+        detail.mobility = mobility.isEmpty ? nil : mobility
+
+        // Mind and hearing, and water from other apps.
+        var mind: [Vital] = []
+        let mindful = await categoryMinutes(.mindfulSession, from: weekStart, to: now)
+        if mindful.total > 0 {
+            mind.append(Vital(name: "Mindful minutes", value: "\(Int(mindful.total.rounded()))", unit: "min", normal: "This week", status: "",
+                              symbol: "brain.head.profile", color: "green", week: series(mindful.byDay)))
+        }
+        if let mood = await stateOfMind(since: weekStart) {
+            mind.append(Vital(name: "State of Mind", value: mood.label, unit: "", normal: "Logged \(short(mood.date))", status: "",
+                              symbol: "face.smiling", color: "purple", week: []))
+        }
+        let dbUnit = HKUnit.decibelAWeightedSoundPressureLevel()
+        let noise = await daily(.environmentalAudioExposure, dbUnit, options: .discreteAverage, from: weekStart, to: tomorrow, locked: &ignored)
+        if let value = latestValue(noise, endingOn: today) {
+            mind.append(Vital(name: "Noise level", value: "\(Int(value.rounded()))", unit: "dB", normal: "Under 80 is OK", status: value < 80 ? "OK" : "Loud",
+                              symbol: "ear.fill", color: "yellow", week: series(noise)))
+        }
+        let headphones = await daily(.headphoneAudioExposure, dbUnit, options: .discreteAverage, from: weekStart, to: tomorrow, locked: &ignored)
+        if let value = latestValue(headphones, endingOn: today) {
+            mind.append(Vital(name: "Headphone level", value: "\(Int(value.rounded()))", unit: "dB", normal: "Under 80 is OK", status: value < 80 ? "OK" : "Loud",
+                              symbol: "headphones", color: "blue", week: series(headphones)))
+        }
+        let water = await daily(.dietaryWater, .liter(), options: .cumulativeSum, from: weekStart, to: tomorrow, locked: &ignored)
+        if let value = water[MetricsData.key(today)] {
+            mind.append(Vital(name: "Water", value: value.formatted(.number.precision(.fractionLength(0...1))), unit: "L", normal: "Logged today in Apple Health",
+                              status: "", symbol: "drop.fill", color: "blue", week: series(water)))
+        }
+        detail.mindHearing = mind.isEmpty ? nil : mind
+    }
+
+    // MARK: Sleep score
+
+    /// Veya's sleep score on Apple's three parts: duration (50: asleep against your goal), bedtime (30: how close
+    /// last night's bedtime was to your usual over the two weeks before) and interruptions (20: time awake and
+    /// times woken). Apple's own score isn't open to apps; this follows the same parts, so it lands close.
+    func sleepScore(nights: [String: Night], goalMinutes: Int, today: Date) -> MetricsDetailData.SleepScore? {
+        func parts(for day: Date) -> (Int, Int, Int)? {
+            guard let night = nights[MetricsData.key(day)], night.asleepMinutes > 0 else { return nil }
+            let earlier = (1...14).compactMap { back -> Double? in
+                guard let date = calendar.date(byAdding: .day, value: -back, to: day) else { return nil }
+                return nights[MetricsData.key(date)].map { clock($0.start) }
+            }
+            guard earlier.count >= 2 else { return nil }
+            let p = SleepScoring.parts(asleepMinutes: night.asleepMinutes, goalMinutes: goalMinutes, bedtime: clock(night.start),
+                                       earlierBedtimes: earlier, awakeMinutes: night.awake, awakenings: night.awakenings)
+            return (p.duration, p.bedtime, p.interruptions)
+        }
+        guard let last = parts(for: today) else { return nil }
+        let week: [Int?] = (0..<7).reversed().map { back in
+            guard let day = calendar.date(byAdding: .day, value: -back, to: today), let p = parts(for: day) else { return nil }
+            return p.0 + p.1 + p.2
+        }
+        return .init(total: last.0 + last.1 + last.2, duration: last.0, bedtime: last.1, interruptions: last.2, week: week)
+    }
+
+    // MARK: Queries
+
+    /// The newest sample's value and when it was taken, since a date; nil when there's none.
+    func latest(_ id: HKQuantityTypeIdentifier, _ unit: HKUnit, since start: Date) async -> (Double, Date)? {
+        let descriptor = HKSampleQueryDescriptor(
+            predicates: [.quantitySample(type: HKQuantityType(id), predicate: HKQuery.predicateForSamples(withStart: start, end: .now))],
+            sortDescriptors: [SortDescriptor(\.endDate, order: .reverse)], limit: 1)
+        guard let sample = try? await descriptor.result(for: store).first else { return nil }
+        return (sample.quantity.doubleValue(for: unit), sample.endDate)
+    }
+
+    /// The average over a window; nil when there's nothing in it.
+    func average(_ id: HKQuantityTypeIdentifier, _ unit: HKUnit, from start: Date, to end: Date) async -> Double? {
+        let descriptor = HKStatisticsQueryDescriptor(
+            predicate: .quantitySample(type: HKQuantityType(id), predicate: HKQuery.predicateForSamples(withStart: start, end: end)), options: .discreteAverage)
+        guard let value = try? await descriptor.result(for: store)?.averageQuantity()?.doubleValue(for: unit), value > 0 else { return nil }
+        return value
+    }
+
+    /// How many alerts of a kind since a date.
+    func events(_ id: HKCategoryTypeIdentifier, since start: Date) async -> Int {
+        let descriptor = HKSampleQueryDescriptor(
+            predicates: [.categorySample(type: HKCategoryType(id), predicate: HKQuery.predicateForSamples(withStart: start, end: .now))],
+            sortDescriptors: [])
+        return (try? await descriptor.result(for: store).count) ?? 0
+    }
+
+    /// Minutes of a category (mindful sessions) in a window, and by day.
+    func categoryMinutes(_ id: HKCategoryTypeIdentifier, from start: Date, to end: Date) async -> (total: Double, byDay: [String: Double]) {
+        let descriptor = HKSampleQueryDescriptor(
+            predicates: [.categorySample(type: HKCategoryType(id), predicate: HKQuery.predicateForSamples(withStart: start, end: end))],
+            sortDescriptors: [])
+        guard let samples = try? await descriptor.result(for: store) else { return (0, [:]) }
+        var byDay: [String: Double] = [:]
+        for sample in samples { byDay[MetricsData.key(sample.startDate), default: 0] += sample.endDate.timeIntervalSince(sample.startDate) / 60 }
+        return (byDay.values.reduce(0, +), byDay)
+    }
+
+    /// The newest State of Mind logged (in Health or Mindfulness), in Apple's words.
+    func stateOfMind(since start: Date) async -> (label: String, date: Date)? {
+        let descriptor = HKSampleQueryDescriptor(
+            predicates: [.stateOfMind(HKQuery.predicateForSamples(withStart: start, end: .now))],
+            sortDescriptors: [SortDescriptor(\.endDate, order: .reverse)], limit: 1)
+        guard let mood = try? await descriptor.result(for: store).first else { return nil }
+        let label = switch mood.valenceClassification {
+        case .veryUnpleasant: "Very unpleasant"
+        case .unpleasant: "Unpleasant"
+        case .slightlyUnpleasant: "Slightly unpleasant"
+        case .neutral: "Neutral"
+        case .slightlyPleasant: "Slightly pleasant"
+        case .pleasant: "Pleasant"
+        case .veryPleasant: "Very pleasant"
+        @unknown default: "Logged"
+        }
+        return (label, mood.endDate)
+    }
+
+    /// The newest day's value in a by-day series.
+    func latest(of values: [String: Double]) -> Double? {
+        values.keys.max().flatMap { values[$0] }
+    }
+
+    /// "3 Dec".
+    func short(_ date: Date) -> String {
+        calendar.isDateInToday(date) ? "today" : date.formatted(.dateTime.day().month(.abbreviated))
     }
 }

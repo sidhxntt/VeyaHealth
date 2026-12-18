@@ -168,7 +168,7 @@ struct GoalsHomeView: View {
             .presentationCornerRadius(32)
         }
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
     }
 
     /// Each area keeps one colour everywhere on the list.
@@ -342,7 +342,7 @@ private struct GoalDetailSheet: View {
         .scrollIndicators(.hidden)
         .skyBackground(goal.area.program == .health ? .goals : .workouts)
         .environment(\.openCare, OpenCare { topic in onAskCare(topic) })
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
     }
 
     private var facts: some View {
@@ -392,10 +392,10 @@ private struct CheckInWeek: View {
     let color: Color
 
     var body: some View {
-        let calendar = Calendar.current
+        let calendar = VeyaHealth.Day.calendar
         let today = calendar.startOfDay(for: Day.now)
         let days = (0..<7).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }
-        let logs = days.map { goal.log(on: $0) }
+        let logs = days.map { goal.log(on: Day.key(of: $0, calendar: calendar)) }
         let logged = logs.compactMap { $0 }
 
         VStack(alignment: .leading, spacing: 12) {
@@ -477,7 +477,7 @@ private struct WeekChart: View {
     }
 
     var body: some View {
-        let calendar = Calendar.current
+        let calendar = VeyaHealth.Day.calendar
         let today = calendar.startOfDay(for: .now)
         let days = (0..<7).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }
             .map { Day(date: $0, value: metric.value(on: $0)) }
@@ -653,6 +653,6 @@ struct GoalsIntroView: View {
         .padding(.horizontal, ScreenLayout.margin)
         .skyBackground(program == .health ? .goals : .workouts)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
     }
 }

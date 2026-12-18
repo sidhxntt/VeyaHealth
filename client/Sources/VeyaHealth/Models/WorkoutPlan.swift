@@ -11,15 +11,18 @@ import SwiftData
 final class WorkoutPlan {
     /// Its id on the server and on every other device (see SyncEngine).
     var syncID: String = UUID().uuidString
+    /// A newer app's fields from the last pull, kept to send back (SyncRecords › SyncUnknown).
+    var syncUnknown: String = ""
     var createdAt: Date
     var startDate: Date
     var answersJSON: String
     var contentJSON: String
     @Relationship(deleteRule: .cascade, inverse: \WorkoutLog.plan) var logs: [WorkoutLog] = []
 
+    /// Starts on the day the instant `startDate` falls on.
     init(answers: WorkoutAnswers, content: PlanContent, startDate: Date = .now) {
         self.createdAt = .now
-        self.startDate = Day.key(for: startDate)
+        self.startDate = Day.key(of: startDate)
         self.answersJSON = Self.encode(answers)
         self.contentJSON = Self.encode(content)
     }
@@ -36,17 +39,19 @@ final class WorkoutPlan {
 
     /// 1...4.
     var week: Int {
-        let days = Day.distance(from: Day.key(for: startDate), to: Day.today)
+        let days = Day.distance(from: Day.key(fromKey: startDate), to: Day.today)
         return min(4, max(1, days / 7 + 1))
     }
 
-    func session(on date: Date) -> PlanSession? {
-        let weekday = Day.weekday(Day.key(for: date))
+    /// The session on the day `day` (a key).
+    func session(on day: Date) -> PlanSession? {
+        let weekday = Day.weekday(Day.key(fromKey: day))
         return content.sessions.first { $0.weekday == weekday }
     }
 
+    /// The session's log on the day `date` (a key).
     func log(for session: PlanSession, on date: Date) -> WorkoutLog? {
-        let day = Day.key(for: date)
+        let day = Day.key(fromKey: date)
         return logs.first { $0.sessionID == session.id && $0.day == day }
     }
 
@@ -56,6 +61,18 @@ final class WorkoutPlan {
         let mondayOffset = (Day.weekday(today) + 5) % 7
         let monday = Day.adding(-mondayOffset, to: today)
         return logs.filter { $0.done && $0.day >= monday && Day.counts($0.day) }.count
+    }
+
+    /// Made before the gym set: its strength sessions still list other exercises.
+    var needsGymSet: Bool {
+        let content = content
+        return content.exerciseSet != WorkoutPlanner.gymSet && !content.sessions.isEmpty
+    }
+
+    /// Moves the plan onto the gym set (`WorkoutPlanner.withGymSet`). Once: after it, `needsGymSet` is false.
+    func adoptGymSet(context: PlanContext) {
+        guard needsGymSet else { return }
+        content = WorkoutPlanner.withGymSet(content, answers: answers, context: context)
     }
 
     private static func encode<T: Encodable>(_ value: T) -> String {
@@ -72,14 +89,17 @@ final class WorkoutPlan {
 final class WorkoutLog {
     /// Its id on the server and on every other device (see SyncEngine).
     var syncID: String = UUID().uuidString
+    /// A newer app's fields from the last pull, kept to send back (SyncRecords › SyncUnknown).
+    var syncUnknown: String = ""
     var day: Date
     var sessionID: String
     var ticked: [String]
     var done: Bool
     var plan: WorkoutPlan?
 
+    /// `day` is a day key.
     init(day: Date, sessionID: String) {
-        self.day = Day.key(for: day)
+        self.day = Day.key(fromKey: day)
         self.sessionID = sessionID
         self.ticked = []
         self.done = false
@@ -180,7 +200,104 @@ struct WorkoutAnswers: Codable, Hashable {
     var equipment: Equipment = .none
     var likes: Set<Activity> = [.walking, .strength]
     var limits: Set<BodyLimit> = []
+    /// How the strength days divide the body. Nil for plans made before splits: full body.
+    var split: WorkoutSplit?
 }
+
+// MARK: - Splits
+
+/// How a week's strength days divide the body. Each split is a cycle of day types the strength days go through in
+/// order (Push, Pull, Legs, Push…); the Health Profile still decides which moves each day may use.
+enum WorkoutSplit: String, Codable, CaseIterable, Identifiable, Hashable {
+    case fullBody, upperLower, pushPull, pushPullLegs, arnold, pplUpperLower, bro
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .fullBody: "Full body"
+        case .upperLower: "Upper / Lower"
+        case .pushPull: "Push / Pull with legs"
+        case .pushPullLegs: "Push / Pull / Legs"
+        case .arnold: "Arnold split"
+        case .pplUpperLower: "Push / Pull / Legs + Upper / Lower"
+        case .bro: "Bro split"
+        }
+    }
+
+    /// What its days train.
+    var detail: String {
+        switch self {
+        case .fullBody: "Every muscle group in every session"
+        case .upperLower: "Upper body, then lower body"
+        case .pushPull: "Two days, no separate leg day: push muscles with quads, then pull muscles with hamstrings"
+        case .pushPullLegs: "Chest, shoulders and triceps · back and biceps · legs"
+        case .arnold: "Chest and back · shoulders and arms · legs"
+        case .pplUpperLower: "Push, pull and legs, then upper and lower"
+        case .bro: "One group a day: chest, back, legs, shoulders, arms"
+        }
+    }
+
+    /// The day types the strength days go through, in order.
+    var cycle: [SplitDay] {
+        switch self {
+        case .fullBody: [.fullBody]
+        case .upperLower: [.upper, .lower]
+        case .pushPull: [.pushLegs, .pullLegs]
+        case .pushPullLegs: [.push, .pull, .legs]
+        case .arnold: [.chestBack, .shouldersArms, .legs]
+        case .pplUpperLower: [.push, .pull, .legs, .upper, .lower]
+        case .bro: [.chest, .back, .legs, .shoulders, .arms]
+        }
+    }
+
+    /// Strength days it needs a week, so no day type is left out.
+    var strengthDays: Int { cycle.count }
+}
+
+/// One strength day of a split: its name and the muscle groups it trains, most important first.
+enum SplitDay: String, Codable, Hashable {
+    case fullBody, upper, lower, pushLegs, pullLegs, push, pull, legs, chestBack, shouldersArms, chest, back, shoulders, arms
+
+    var title: String {
+        switch self {
+        case .fullBody: "Full body"
+        case .upper: "Upper body"
+        case .lower: "Lower body"
+        case .push: "Push day"
+        case .pull: "Pull day"
+        case .pushLegs: "Push and quads"
+        case .pullLegs: "Pull and hamstrings"
+        case .legs: "Legs day"
+        case .chestBack: "Chest and back"
+        case .shouldersArms: "Shoulders and arms"
+        case .chest: "Chest day"
+        case .back: "Back day"
+        case .shoulders: "Shoulders day"
+        case .arms: "Arms day"
+        }
+    }
+
+    /// The session's focus line: "Chest · shoulders · triceps".
+    var focus: String {
+        switch self {
+        case .fullBody: "Legs, push, pull and core"
+        case .upper: "Chest · back · shoulders · arms"
+        case .lower: "Quads · hamstrings · glutes · calves"
+        case .pushLegs: "Chest · shoulders · triceps · quads · calves"
+        case .pullLegs: "Back · biceps · rear shoulders · hamstrings · glutes"
+        case .push: "Chest · shoulders · triceps"
+        case .pull: "Back · rear shoulders · biceps"
+        case .legs: "Quads · hamstrings · glutes · calves"
+        case .chestBack: "Chest · back"
+        case .shouldersArms: "Shoulders · biceps · triceps"
+        case .chest: "Chest · triceps"
+        case .back: "Back · lower back · biceps"
+        case .shoulders: "Shoulders · rear shoulders"
+        case .arms: "Biceps · triceps"
+        }
+    }
+}
+
 
 // MARK: - Plan content
 
@@ -263,6 +380,9 @@ struct PlanContent: Codable, Hashable {
     var targets: [String] = []
     var sessions: [PlanSession] = []
     var notes: [PlanNote] = []
+    /// Which exercise list the strength sessions were made from: `WorkoutPlanner.gymSet`
+    /// for the gym set. A plan from before it has none (see `WorkoutPlan.adoptGymSet`).
+    var exerciseSet: Int?
 }
 
 // MARK: - Health Profile
@@ -299,7 +419,7 @@ struct PlanContext {
 
     @MainActor
     static func build(notes: [SymptomNote], documents: [MedicalDocument], now: Date = .now) -> PlanContext {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         var context = PlanContext()
         func day(_ date: Date) -> String { date.formatted(.dateTime.day().month(.abbreviated)) }
         let recent = notes.filter { $0.createdAt >= (calendar.date(byAdding: .day, value: -60, to: now) ?? now) }
@@ -315,7 +435,7 @@ struct PlanContext {
             context.notes.append(PlanNote(
                 symbol: "figure.walk",
                 source: [backNote == nil ? nil : "Symptoms", physio == nil ? nil : "Prescriptions"].compactMap { $0 }.joined(separator: " · "),
-                text: "Your \(from): no heavy deadlifts or loaded bending. Bridges, bird dogs and dead bugs instead, plus a mobility day."
+                text: "Your \(from): no deadlifts, back extensions or loaded crunches. Leg curls and supported knee raises instead, plus a mobility day."
             ))
         }
         if let bp = prescriptions.first(where: { $0.category == .bloodPressure }) {
@@ -387,7 +507,7 @@ struct PlanContext {
         if !injuries.isEmpty {
             let named = injuries.filter { $0 != .recentSurgery }.map { $0.title.lowercased() }.sorted()
             if !named.isEmpty {
-                note("bandage.fill", "Your \(ListFormatter.localizedString(byJoining: named)): moves that load \(named.count == 1 ? "it" : "them") are swapped for gentler ones.")
+                note("bandage.fill", "Your \(ListFormatter.localizedString(byJoining: named)): moves that load \(named.count == 1 ? "it" : "them") are swapped for gentler ones or left out.")
             }
             if injuries.contains(.lowerBack) { backCare = true }
         }
@@ -488,55 +608,75 @@ struct PlanContext {
 // MARK: - Planner
 
 /// Builds a four-week plan from the answers and the Health Profile: a weekly mix
-/// of strength, cardio and mobility for the goal, exercises chosen for the
-/// equipment and away from any limits, sets and reps for the goal and level,
+/// of strength, cardio and mobility for the goal, strength exercises from the gym
+/// set (the 23 with a demo) and away from any limits, sets and reps for the goal and level,
 /// cardio for what they enjoy, and progression week to week.
 enum WorkoutPlanner {
-    private enum Pattern { case squat, hinge, push, pull, single, core, shoulder }
+    private enum Pattern { case squat, push, hinge, pull, core, hips, shoulder, arms }
+
+    /// The muscle group a move trains, for the split days (`SplitDay.slots`); `Pattern` is the full-body
+    /// session's coarser grouping.
+    enum Muscle: Hashable { case chest, back, lowerBack, shoulders, rearShoulders, biceps, triceps, quads, hamstrings, glutes, calves, core }
 
     private struct Move {
         let name: String
         let pattern: Pattern
-        let equipment: Set<Equipment>
+        let muscle: Muscle
         var avoid: Set<BodyLimit> = []
-        /// Lying on the back: left out in pregnancy.
-        var supine = false
-        var timed = false
+        /// Lying on the back or the front, or crunching against a weight: left out in pregnancy.
+        var notInPregnancy = false
         var perSide = false
         var easier: String?
     }
 
-    private static let any: Set<Equipment> = [.none, .basic, .gym]
+    /// The gym set's number in `PlanContent.exerciseSet`.
+    static let gymSet = 2
 
-    /// General moves first, equipment-specific ones later: the planner prefers the later ones.
+    /// The gym set: the 23 machine, cable and Smith machine exercises that have a demo
+    /// (`ExerciseDemos`; the names are its catalogue's). A strength session's Workout list
+    /// is made only from these, so every row has its figure. In each group the first goes
+    /// to the first session of the week that trains it, the next to the following one.
     private static let moves: [Move] = [
-        Move(name: "Bodyweight squat", pattern: .squat, equipment: any, avoid: [.knees], easier: "Squat to a chair"),
-        Move(name: "Box squat to a bench", pattern: .squat, equipment: any, easier: "Use a higher seat"),
-        Move(name: "Goblet squat", pattern: .squat, equipment: [.basic, .gym], avoid: [.knees], easier: "Lighter weight, sit back to a bench"),
-        Move(name: "Leg press", pattern: .squat, equipment: [.gym], easier: "Lighter weight, smaller range"),
-        Move(name: "Glute bridge", pattern: .hinge, equipment: any, supine: true, easier: "Smaller lift, pause at the top"),
-        Move(name: "Romanian deadlift", pattern: .hinge, equipment: [.basic, .gym], avoid: [.back], easier: "Light dumbbells, stop at the knees"),
-        Move(name: "Hip thrust", pattern: .hinge, equipment: [.basic, .gym], easier: "Bodyweight only"),
-        Move(name: "Incline push-up", pattern: .push, equipment: any, easier: "Hands higher on a wall"),
-        Move(name: "Push-up", pattern: .push, equipment: any, avoid: [.shoulders, .wrists], easier: "Knees down, or hands on a bench"),
-        Move(name: "Dumbbell floor press", pattern: .push, equipment: [.basic, .gym], supine: true),
-        Move(name: "Chest press machine", pattern: .push, equipment: [.gym]),
-        Move(name: "Prone Y-T raise", pattern: .pull, equipment: any, easier: "Smaller range"),
-        Move(name: "Band pull-apart", pattern: .pull, equipment: [.basic]),
-        Move(name: "One-arm dumbbell row", pattern: .pull, equipment: [.basic, .gym], perSide: true),
-        Move(name: "Seated cable row", pattern: .pull, equipment: [.gym]),
-        Move(name: "Lat pulldown", pattern: .pull, equipment: [.gym]),
-        Move(name: "Reverse lunge", pattern: .single, equipment: any, avoid: [.knees, .ankles], perSide: true, easier: "Hold a wall"),
-        Move(name: "Step-up onto a low step", pattern: .single, equipment: any, avoid: [.ankles], perSide: true, easier: "Lower step"),
-        Move(name: "Standing side bend", pattern: .core, equipment: any, perSide: true),
-        Move(name: "Plank", pattern: .core, equipment: any, avoid: [.shoulders, .wrists], timed: true, easier: "Knees down"),
-        Move(name: "Bird dog", pattern: .core, equipment: any, avoid: [.wrists], perSide: true),
-        Move(name: "Dead bug", pattern: .core, equipment: any, supine: true, perSide: true, easier: "Feet on the floor"),
-        Move(name: "Pallof press", pattern: .core, equipment: [.basic, .gym], perSide: true),
-        Move(name: "Wall angel", pattern: .shoulder, equipment: any),
-        Move(name: "Lateral raise", pattern: .shoulder, equipment: [.basic, .gym], easier: "Very light, slow"),
-        Move(name: "Dumbbell shoulder press", pattern: .shoulder, equipment: [.basic, .gym], avoid: [.shoulders, .back]),
+        Move(name: "Leg press", pattern: .squat, muscle: .quads, easier: "Lighter weight, smaller range"),
+        Move(name: "Leg extension", pattern: .squat, muscle: .quads, avoid: [.knees], easier: "Lighter weight, slow on the way down"),
+        Move(name: "Smith machine bench press", pattern: .push, muscle: .chest, avoid: [.shoulders], notInPregnancy: true, easier: "Lighter bar, stop a little above the chest"),
+        Move(name: "Smith machine incline press", pattern: .push, muscle: .chest, avoid: [.shoulders], notInPregnancy: true, easier: "Lighter bar, smaller range"),
+        Move(name: "Pec deck", pattern: .push, muscle: .chest, easier: "Lighter weight, smaller range"),
+        Move(name: "Smith machine Romanian deadlift", pattern: .hinge, muscle: .hamstrings, avoid: [.back], easier: "Lighter bar, stop at the knees"),
+        Move(name: "Lying leg curl", pattern: .hinge, muscle: .hamstrings, notInPregnancy: true, easier: "Lighter weight, slow on the way down"),
+        Move(name: "Back extension", pattern: .hinge, muscle: .lowerBack, avoid: [.back], notInPregnancy: true, easier: "Smaller range, hands across the chest"),
+        Move(name: "Lat pulldown", pattern: .pull, muscle: .back, easier: "Lighter weight, pull to the chin"),
+        Move(name: "Seated cable row", pattern: .pull, muscle: .back, easier: "Lighter weight, sit tall"),
+        Move(name: "Cable crunch", pattern: .core, muscle: .core, avoid: [.back, .knees], notInPregnancy: true, easier: "Lighter weight, smaller curl"),
+        Move(name: "Captain's chair knee raise", pattern: .core, muscle: .core, avoid: [.shoulders], notInPregnancy: true, easier: "One knee at a time"),
+        Move(name: "Hip abduction machine", pattern: .hips, muscle: .glutes, easier: "Lighter weight, smaller range"),
+        Move(name: "Cable glute kickback", pattern: .hips, muscle: .glutes, perSide: true, easier: "Lighter weight, hold the machine"),
+        Move(name: "Seated calf raise", pattern: .hips, muscle: .calves, avoid: [.ankles], easier: "Lighter weight, pause at the top"),
+        Move(name: "Machine shoulder press", pattern: .shoulder, muscle: .shoulders, avoid: [.shoulders, .back], easier: "Lighter weight, stop short of straight arms"),
+        Move(name: "Cable lateral raise", pattern: .shoulder, muscle: .shoulders, perSide: true, easier: "Very light, slow"),
+        Move(name: "Reverse pec deck", pattern: .shoulder, muscle: .rearShoulders, easier: "Lighter weight, smaller range"),
+        Move(name: "Cable biceps curl", pattern: .arms, muscle: .biceps, easier: "Lighter weight, elbows by your sides"),
+        Move(name: "Cable triceps pushdown", pattern: .arms, muscle: .triceps, easier: "Lighter weight, elbows by your sides"),
+        Move(name: "Rope hammer curl", pattern: .arms, muscle: .biceps, easier: "Lighter weight, slow on the way down"),
+        Move(name: "Overhead cable triceps extension", pattern: .arms, muscle: .triceps, avoid: [.shoulders], easier: "Lighter weight, smaller range"),
+        Move(name: "Machine preacher curl", pattern: .arms, muscle: .biceps, easier: "Lighter weight, slow on the way down"),
     ]
+
+    /// What a strength session trains, in order: legs, a push, the back of the legs and a
+    /// pull every time, then the smaller groups take turns as time allows (A: core,
+    /// shoulders, hips and calves, arms; B: arms, hips and calves, core, shoulders).
+    private static func patterns(variant: Int, minutes: Int) -> [Pattern] {
+        let count = moveCount(minutes)
+        let tail: [Pattern] = variant % 2 == 0 ? [.core, .shoulder, .hips, .arms] : [.arms, .hips, .core, .shoulder]
+        return Array(([.squat, .push, .hinge, .pull] + tail).prefix(count))
+    }
+
+    /// The limits the plan works around: the ones picked, the profile's, and a back problem in the records.
+    static func limits(_ answers: WorkoutAnswers, context: PlanContext) -> Set<BodyLimit> {
+        var limits = answers.limits.union(context.profileLimits)
+        if context.backCare { limits.insert(.back) }
+        return limits
+    }
 
     private enum Slot { case strength, cardio, mobility }
 
@@ -551,28 +691,123 @@ enum WorkoutPlanner {
         }
     }
 
-    static func build(_ answers: WorkoutAnswers, context: PlanContext) -> PlanContent {
-        var limits = answers.limits.union(context.profileLimits)
-        if context.backCare { limits.insert(.back) }
-        // Monday first.
-        let days = answers.days.sorted { ($0 + 5) % 7 < ($1 + 5) % 7 }
-        var slots = Array(mix(for: answers.goal).prefix(max(days.count, 1)))
+    /// The week's days as strength, cardio or mobility, before any split: the goal's mix on the chosen days,
+    /// Monday first, with a mobility day for a back problem (or a love of yoga).
+    private static func baseSlots(_ answers: WorkoutAnswers, context: PlanContext) -> [Slot] {
+        var slots = Array(mix(for: answers.goal).prefix(max(answers.days.count, 1)))
         // A back problem (or a love of yoga) gets a mobility day, taken from cardio
         // only when there are at least two cardio days to spare one.
         if context.backCare || answers.likes.contains(.yoga), !slots.contains(.mobility),
            slots.filter({ $0 == .cardio }).count >= 2, let index = slots.lastIndex(of: .cardio) {
             slots[index] = .mobility
         }
+        return slots
+    }
+
+    /// Cardio days a goal keeps even when a split wants more strength days: fat loss and the cardio goals keep one.
+    private static func keptCardio(_ goal: TrainingGoal) -> Int {
+        [.fatLoss, .endurance, .cardio].contains(goal) ? 1 : 0
+    }
+
+    /// How a split fits the week: the strength days the goal's mix gives, and how many cardio days become strength
+    /// days so every day of the split is in the week. Nil when even that isn't enough (Bro split on three days).
+    struct SplitFit: Equatable {
+        /// Strength days in the week with this split.
+        let strengthDays: Int
+        /// Cardio days that became strength days for it.
+        let fromCardio: Int
+        /// Mobility days that became strength days for it (never one a back problem asked for).
+        var fromMobility = 0
+    }
+
+    static func fit(_ split: WorkoutSplit, answers: WorkoutAnswers, context: PlanContext) -> SplitFit? {
+        let slots = baseSlots(answers, context: context)
+        let strength = slots.filter { $0 == .strength }.count
+        let cardio = slots.filter { $0 == .cardio }.count
+        // Full body works with however many strength days the goal gives (none, for a short cardio week).
+        let wanted = split == .fullBody ? strength : max(strength, split.strengthDays)
+        let needed = max(0, wanted - strength)
+        // Spare cardio first; then a mobility day, unless it's there for a back problem.
+        let fromCardio = min(needed, max(0, cardio - keptCardio(answers.goal)))
+        let mobility = context.backCare ? 0 : slots.filter { $0 == .mobility }.count
+        let fromMobility = needed - fromCardio
+        guard fromMobility <= mobility else { return nil }
+        return SplitFit(strengthDays: wanted, fromCardio: fromCardio, fromMobility: fromMobility)
+    }
+
+    /// The split that suits the week best, without taking any cardio days: full body when starting out, when the
+    /// goal is mostly cardio, in pregnancy or with two strength days or fewer (each muscle twice a week); Push /
+    /// Pull / Legs for three (regular training) or six; Upper / Lower for four; the five-day hybrid for five.
+    static func recommendedSplit(_ answers: WorkoutAnswers, context: PlanContext) -> WorkoutSplit {
+        let strength = baseSlots(answers, context: context).filter { $0 == .strength }.count
+        if answers.level == .new || context.pregnant || [.endurance, .cardio].contains(answers.goal) || strength <= 2 {
+            return .fullBody
+        }
+        switch strength {
+        case 3: return answers.level == .regular ? .pushPullLegs : .fullBody
+        case 4: return .upperLower
+        case 5: return .pplUpperLower
+        default: return .pushPullLegs
+        }
+    }
+
+    /// Why the recommended split suits the week, in a line.
+    static func recommendation(_ answers: WorkoutAnswers, context: PlanContext) -> String {
+        let strength = baseSlots(answers, context: context).filter { $0 == .strength }.count
+        let days = "\(strength) strength day\(strength == 1 ? "" : "s")"
+        switch recommendedSplit(answers, context: context) {
+        case .fullBody where answers.level == .new: return "Starting out, full body trains every muscle more often with less to learn."
+        case .fullBody where context.pregnant: return "In pregnancy, full body sessions keep every workout moderate."
+        case .fullBody where [.endurance, .cardio].contains(answers.goal): return "Your plan is mostly cardio: full body gets the most from \(days)."
+        case .fullBody: return "With \(days), full body trains each muscle \(strength >= 2 ? "twice" : "once") a week."
+        case .upperLower: return "With \(days), upper and lower each come twice a week."
+        case .pushPullLegs where strength >= 6: return "With \(days), push, pull and legs each come twice a week."
+        case .pushPullLegs: return "With \(days) and regular training, push, pull and legs each get a day."
+        case .pplUpperLower: return "With \(days), every muscle is trained twice a week."
+        default: return "Suits \(days)."
+        }
+    }
+
+    static func build(_ answers: WorkoutAnswers, context: PlanContext) -> PlanContent {
+        let limits = Self.limits(answers, context: context)
+        // Monday first.
+        let days = answers.days.sorted { ($0 + 5) % 7 < ($1 + 5) % 7 }
+        var slots = baseSlots(answers, context: context)
+        // The split: a saved one that no longer fits the days (fewer were picked) falls back to full body.
+        var split = answers.split ?? .fullBody
+        var fitted = fit(split, answers: answers, context: context)
+        if fitted == nil {
+            split = .fullBody
+            fitted = fit(.fullBody, answers: answers, context: context)
+        }
+        // Cardio (then mobility) days the split needs become strength days, from the end of the week back.
+        var toConvert = fitted?.fromCardio ?? 0
+        for index in slots.indices.reversed() where toConvert > 0 && slots[index] == .cardio {
+            slots[index] = .strength
+            toConvert -= 1
+        }
+        toConvert = fitted?.fromMobility ?? 0
+        for index in slots.indices.reversed() where toConvert > 0 && slots[index] == .mobility {
+            slots[index] = .strength
+            toConvert -= 1
+        }
 
         var strengthCount = 0
         var cardioCount = 0
+        var seen: [SplitDay: Int] = [:]
         let lastCardio = slots.lastIndex(of: .cardio)
         var sessions: [PlanSession] = []
         for (index, weekday) in days.enumerated() where index < slots.count {
             let id = "s\(index)-\(weekday)"
             switch slots[index] {
             case .strength:
-                sessions.append(strength(id: id, weekday: weekday, variant: strengthCount, answers: answers, limits: limits, context: context))
+                if split == .fullBody {
+                    sessions.append(strength(id: id, weekday: weekday, variant: strengthCount, answers: answers, limits: limits, context: context))
+                } else {
+                    let day = split.cycle[strengthCount % split.cycle.count]
+                    sessions.append(splitSession(id: id, weekday: weekday, day: day, occurrence: seen[day, default: 0], answers: answers, limits: limits, context: context))
+                    seen[day, default: 0] += 1
+                }
                 strengthCount += 1
             case .cardio:
                 sessions.append(cardio(id: id, weekday: weekday, variant: cardioCount, long: index == lastCardio && answers.goal == .endurance, answers: answers, limits: limits, context: context))
@@ -591,13 +826,47 @@ enum WorkoutPlanner {
         if context.bloodSugar { targets.append("A 10-minute walk after your biggest meal") }
         if context.deskJob { targets.append("Stand up and move for 2 minutes every hour at your desk") }
 
+        var notes = context.notes
+        if strengthCount > 0, split != .fullBody {
+            let moved = fitted?.fromCardio ?? 0
+            let mobility = fitted?.fromMobility ?? 0
+            var text = "\(split.title): " + split.cycle.map(\.title).joined(separator: ", ") + "."
+            if moved > 0 { text += " \(moved == 1 ? "One cardio day became a strength day" : "\(moved) cardio days became strength days") so every day of it is in the week." }
+            if mobility > 0 { text += " Your mobility day became a strength day for it." }
+            text += " The moves on each day still work around everything here."
+            notes.insert(PlanNote(symbol: "rectangle.split.3x1", source: "Your split", text: text), at: 0)
+        }
+        let splitWords = strengthCount > 0 ? ", \(split.title.lowercased()) split" : ""
         return PlanContent(
             title: "\(answers.goal.title) plan",
-            summary: "\(sessions.count) days a week, \(answers.minutes) minutes, \(answers.equipment.title.lowercased()). Built for \(answers.level == .new ? "starting out" : answers.level == .some ? "some experience" : "regular training"), over 4 weeks.",
+            summary: "\(sessions.count) days a week, \(answers.minutes) minutes, \(strengthCount > 0 ? gymSummary : answers.equipment.title.lowercased())\(splitWords). Built for \(answers.level == .new ? "starting out" : answers.level == .some ? "some experience" : "regular training"), over 4 weeks.",
             targets: targets,
             sessions: sessions,
-            notes: context.notes
+            notes: notes,
+            exerciseSet: gymSet
         )
+    }
+
+    /// In the summary, where the equipment answer used to be: strength days are on gym machines whatever was picked.
+    private static let gymSummary = "gym machines"
+
+    /// A plan from before the gym set, moved onto it: every strength session's Workout
+    /// list made again from the gym set (and its focus line from the new names). Days,
+    /// session ids, warm-ups, cool-downs, cardio and mobility days stay, so the history holds.
+    static func withGymSet(_ content: PlanContent, answers: WorkoutAnswers, context: PlanContext) -> PlanContent {
+        let limits = Self.limits(answers, context: context)
+        var out = content
+        var variant = 0
+        out.sessions = content.sessions.map { session in
+            guard session.kind == .strength else { return session }
+            let main = strengthMain(id: session.id, variant: variant, answers: answers, limits: limits, context: context)
+            variant += 1
+            return PlanSession(id: session.id, weekday: session.weekday, kind: session.kind, title: session.title, focus: main.map(\.name).prefix(3).joined(separator: ", "), minutes: session.minutes, warmup: session.warmup, main: main, cooldown: session.cooldown)
+        }
+        // The planner's own summary named the equipment picked.
+        out.summary = content.summary.replacingOccurrences(of: ", \(answers.equipment.title.lowercased()). Built for", with: ", \(gymSummary). Built for")
+        out.exerciseSet = gymSet
+        return out
     }
 
     // MARK: Sessions
@@ -625,31 +894,108 @@ enum WorkoutPlanner {
         PlanExercise(id: id, name: "Pelvic floor squeezes", sets: sets, reps: "10 × 5-second holds", note: "Lift and squeeze, then fully let go. Keep breathing.")
     }
 
-    private static func strength(id: String, weekday: Int, variant: Int, answers: WorkoutAnswers, limits: Set<BodyLimit>, context: PlanContext) -> PlanSession {
-        let patterns: [Pattern] = Array([.squat, .push, .hinge, .pull, .core, .single, .shoulder].prefix(answers.minutes >= 60 ? 7 : answers.minutes >= 45 ? 6 : answers.minutes >= 30 ? 5 : 4))
-        let sets = answers.level == .new ? 2 : 3
+    /// A strength session's Workout list, from the gym set only. `variant` is which strength
+    /// session of the week it is (0 first). A group with nothing safe for the limits (or in
+    /// pregnancy) is left out rather than filled with something else.
+    static func strengthMain(id: String, variant: Int, answers: WorkoutAnswers, limits: Set<BodyLimit>, context: PlanContext) -> [PlanExercise] {
+        patterns(variant: variant, minutes: answers.minutes).enumerated().compactMap { index, pattern -> PlanExercise? in
+            let allowed = moves.filter { $0.pattern == pattern && safe($0, limits: limits, context: context) }
+            guard !allowed.isEmpty else { return nil }
+            // Each session that trains a group takes the group's next move, for variety.
+            let earlier = (0..<variant).filter { patterns(variant: $0, minutes: answers.minutes).contains(pattern) }.count
+            return prescribe(allowed[earlier % allowed.count], id: "\(id)-m\(index)", answers: answers, context: context)
+        }
+    }
+
+    /// Whether a move is safe for the limits (and in pregnancy).
+    private static func safe(_ move: Move, limits: Set<BodyLimit>, context: PlanContext) -> Bool {
+        move.avoid.isDisjoint(with: limits) && !(context.pregnant && move.notInPregnancy)
+    }
+
+    /// Sets, reps and rest for the goal and level, the easier version, and the breathing cue on blood-pressure medicine.
+    private static func prescribe(_ move: Move, id: String, answers: WorkoutAnswers, context: PlanContext) -> PlanExercise {
+        // Longer sessions (75 minutes and up) do one more set of each move rather than ever more moves.
+        let sets = (answers.level == .new ? 2 : 3) + (answers.minutes >= 75 ? 1 : 0)
         let (reps, rest): (String, Int) = switch answers.goal {
         case .leanBulking, .weightGain: ("8–10", 90)
         case .bodyRecomposition: ("10–12", 75)
         default: ("12–15", 45)
         }
-        let main = patterns.enumerated().compactMap { index, pattern -> PlanExercise? in
-            let allowed = moves.filter { $0.pattern == pattern && $0.equipment.contains(answers.equipment) && $0.avoid.isDisjoint(with: limits) && !(context.pregnant && $0.supine) }
-            guard !allowed.isEmpty else { return nil }
-            // Session A takes the most specific move, B the next, for variety.
-            let move = allowed[max(0, allowed.count - 1 - (variant % 2))]
-            var note = move.easier.map { "Easier: \($0)" }
-            if context.bloodPressure, pattern != .core { note = (note.map { $0 + ". " } ?? "") + "Breathe out as you push" }
-            return PlanExercise(
-                id: "\(id)-m\(index)",
-                name: move.name,
-                sets: sets,
-                reps: move.timed ? nil : (move.perSide ? "\(reps) each side" : reps),
-                seconds: move.timed ? 30 : nil,
-                rest: rest,
-                note: note
-            )
+        var note = move.easier.map { "Easier: \($0)" }
+        if context.bloodPressure, move.pattern != .core { note = (note.map { $0 + ". " } ?? "") + "Breathe out as you push" }
+        return PlanExercise(id: id, name: move.name, sets: sets, reps: move.perSide ? "\(reps) each side" : reps, rest: rest, note: note)
+    }
+
+    /// Moves a strength session has time for: 4 at 20 minutes, 7 at an hour, 8 from 75 minutes (past that, a
+    /// session grows by sets and an easy cardio finish, not by more moves).
+    private static func moveCount(_ minutes: Int) -> Int {
+        minutes >= 75 ? 8 : minutes >= 60 ? 7 : minutes >= 45 ? 6 : minutes >= 30 ? 5 : 4
+    }
+
+    /// From 90 minutes a strength session ends with easy cardio, so its time is filled honestly: 15 minutes at 90,
+    /// 30 at 120.
+    private static func finisher(_ id: String, minutes: Int) -> [PlanExercise] {
+        guard minutes >= 90 else { return [] }
+        return [PlanExercise(id: "\(id)-f", name: "Steady bike or incline walk", minutes: minutes >= 120 ? 30 : 15, effort: "easy, you can still talk")]
+    }
+
+    /// What a split day trains, most important first: a session takes them in order until it's full. A day only
+    /// ever lists its own groups (a Push day has no leg move, a Shoulders day no calves); core is the one group any
+    /// day may add.
+    static func slots(for day: SplitDay) -> [Muscle] {
+        switch day {
+        case .fullBody: [.quads, .chest, .hamstrings, .back, .core, .shoulders, .glutes]
+        case .upper: [.chest, .back, .shoulders, .back, .chest, .biceps, .triceps, .rearShoulders]
+        case .lower: [.quads, .hamstrings, .glutes, .quads, .hamstrings, .calves, .core]
+        case .pushLegs: [.chest, .quads, .shoulders, .triceps, .chest, .calves, .quads]
+        case .pullLegs: [.back, .hamstrings, .back, .biceps, .glutes, .rearShoulders, .hamstrings]
+        case .push: [.chest, .shoulders, .chest, .triceps, .shoulders, .triceps, .chest]
+        case .pull: [.back, .back, .rearShoulders, .biceps, .biceps, .lowerBack, .biceps, .core]
+        case .legs: [.quads, .hamstrings, .quads, .glutes, .hamstrings, .calves, .glutes, .core]
+        case .chestBack: [.chest, .back, .chest, .back, .chest, .rearShoulders, .core]
+        case .shouldersArms: [.shoulders, .biceps, .triceps, .shoulders, .biceps, .triceps, .rearShoulders]
+        case .chest: [.chest, .chest, .chest, .triceps, .triceps, .core, .core]
+        case .back: [.back, .back, .rearShoulders, .lowerBack, .biceps, .biceps, .core]
+        case .shoulders: [.shoulders, .shoulders, .rearShoulders, .core]
+        case .arms: [.biceps, .triceps, .biceps, .triceps, .biceps, .core, .core]
         }
+    }
+
+    /// A split day's Workout list from the gym set: its muscle groups in order, each taking the group's next safe
+    /// move not already in the session (the next of the same day in the week starts one further along, for variety).
+    /// A group with nothing safe left is skipped. A day is never padded with another day's muscles: a day short of
+    /// moves (Shoulders day, or Push day with a shoulder problem) adds core at most, then does one more set of each
+    /// move to fill its time.
+    static func splitMain(id: String, day: SplitDay, occurrence: Int, answers: WorkoutAnswers, limits: Set<BodyLimit>, context: PlanContext) -> [PlanExercise] {
+        let count = moveCount(answers.minutes)
+        var used: Set<String> = []
+        var picks: [Move] = []
+        var taken: [Muscle: Int] = [:]
+        for muscle in slots(for: day) + [.core] where picks.count < count {
+            let allowed = moves.filter { $0.muscle == muscle && safe($0, limits: limits, context: context) }
+            guard !allowed.isEmpty else { continue }
+            let start = (occurrence + taken[muscle, default: 0]) % allowed.count
+            let rotated = Array(allowed[start...] + allowed[..<start])
+            guard let move = rotated.first(where: { !used.contains($0.name) }) else { continue }
+            used.insert(move.name)
+            picks.append(move)
+            taken[muscle, default: 0] += 1
+        }
+        let extraSet = picks.count < count - 1
+        return picks.enumerated().map { index, move in
+            var exercise = prescribe(move, id: "\(id)-m\(index)", answers: answers, context: context)
+            if extraSet, let sets = exercise.sets { exercise.sets = min(sets + 1, 4) }
+            return exercise
+        }
+    }
+
+    private static func splitSession(id: String, weekday: Int, day: SplitDay, occurrence: Int, answers: WorkoutAnswers, limits: Set<BodyLimit>, context: PlanContext) -> PlanSession {
+        let main = splitMain(id: id, day: day, occurrence: occurrence, answers: answers, limits: limits, context: context) + finisher(id, minutes: answers.minutes)
+        return PlanSession(id: id, weekday: weekday, kind: .strength, title: day.title, focus: day.focus, minutes: answers.minutes, warmup: warmup(id, cardio: false), main: main, cooldown: cooldown(id, back: limits.contains(.back), pelvic: context.pelvic))
+    }
+
+    private static func strength(id: String, weekday: Int, variant: Int, answers: WorkoutAnswers, limits: Set<BodyLimit>, context: PlanContext) -> PlanSession {
+        let main = strengthMain(id: id, variant: variant, answers: answers, limits: limits, context: context) + finisher(id, minutes: answers.minutes)
         let focus = variant % 2 == 0 ? "Full body A" : "Full body B"
         return PlanSession(id: id, weekday: weekday, kind: .strength, title: "\(focus) strength", focus: main.map(\.name).prefix(3).joined(separator: ", "), minutes: answers.minutes, warmup: warmup(id, cardio: false), main: main, cooldown: cooldown(id, back: limits.contains(.back), pelvic: context.pelvic))
     }

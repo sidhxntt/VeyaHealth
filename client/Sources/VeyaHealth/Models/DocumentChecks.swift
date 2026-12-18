@@ -1,7 +1,110 @@
 import Foundation
 
-/// The pure checks behind reading a document on this iPhone: the report's own date in its text, whether values
-/// the on-device model wrote are really on the page, and whether a document repeats one already here.
+/// The pure checks behind reading a document on this iPhone: a long report's text made ready to read, the report's
+/// own date in its text, whether values the on-device model wrote are really on the page, and whether a document
+/// repeats one already here.
+
+// MARK: - A long report's text
+
+/// The same as the server's reader (server/app/services/documents/text.py). A lab report of 20 or 30 pages is
+/// mostly the same few lines again and again (the lab's letterhead, the patient block, the column titles, a method
+/// under every result) and paragraphs of prose (what each test means, terms, risk tables written out). `clean` keeps
+/// the results: a line that repeats on many pages is kept once, where it first appears, and prose is left out (a line
+/// with a date in it, however long, is the report's own details and stays). `parts` cuts what's left on page
+/// boundaries into pieces the on-device model can read one at a time.
+enum DocumentText {
+    /// A line with this many words is prose, never a result row.
+    static let proseWords = 14
+
+    private static let dated = try! NSRegularExpression(pattern:
+        #"\b\d{1,2}[/\-. ](?:\d{1,2}|[A-Za-z]{3,9})[/\-., ]+\d{2,4}\b|\b[A-Za-z]{3,9}\.? \d{1,2}(?:st|nd|rd|th)?,? \d{4}\b"#
+        + #"|\b\d{4}-\d{1,2}-\d{1,2}\b"#)
+
+    /// A result row: a name, then its value among the first few words ("LDL Cholesterol 142 mg/dL Optimal: <100 Near
+    /// Optimal: 100-129 ..."). However long its reference range runs on, such a line is a result, never prose. A
+    /// sentence with a number in it ("... following 9 to 12 hours of fasting ...") is mostly plain lowercase words; a
+    /// result row is mostly names, numbers and units, so a line where half the words or more are plain is still prose.
+    /// The same as `starts_with_result` in server/app/services/documents/text.py.
+    private static let valueWord = try! NSRegularExpression(pattern: #"^[<>]?\d+(?:[.,]\d+)*$"#)
+    private static let plainWord = try! NSRegularExpression(pattern: #"^[a-z]+[,.;:]?$"#)
+
+    static func startsWithResult(_ line: String) -> Bool {
+        let words = line.split(whereSeparator: \.isWhitespace).map(String.init)
+        let plain = words.filter { plainWord.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil }.count
+        if plain * 2 >= words.count { return false }
+        for (index, word) in words.prefix(8).enumerated() where index > 0 {
+            let text = String(word)
+            if valueWord.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil { return true }
+        }
+        return false
+    }
+
+    /// How many pages a line has to be on to count as the report's furniture: both of two, a third of more (at least
+    /// three, so a result printed twice, in a summary and in its table, is never taken for furniture).
+    static func repeatsAt(pages: Int) -> Int { pages == 2 ? 2 : max(3, Int((Double(pages) / 3).rounded(.up))) }
+
+    static func clean(_ pages: [String], prose: Bool = true) -> [String] {
+        let lines = pages.map { $0.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
+        var onPages: [String: Int] = [:]
+        for page in lines {
+            for key in Set(page.map(key)) { onPages[key, default: 0] += 1 }
+        }
+        let furniture = repeatsAt(pages: pages.count)
+        var seen: Set<String> = []
+        return lines.map { page in
+            let kept = page.filter { line in
+                let id = key(line)
+                if pages.count > 1, onPages[id, default: 0] >= furniture, seen.contains(id) { return false }
+                if prose, line.split(separator: " ").count >= proseWords, !isDated(line), !startsWithResult(line) { return false }
+                return true
+            }
+            seen.formUnion(page.map(key))
+            return kept.joined(separator: "\n")
+        }
+    }
+
+    /// The pages in parts of at most `limit` characters, each page marked ("[Page 3]"), never split unless one page
+    /// alone is longer than a part. Empty pages are skipped.
+    static func parts(_ pages: [String], limit: Int) -> [String] {
+        var parts: [String] = []
+        var current = ""
+        for (index, page) in pages.enumerated() where !page.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let block = "[Page \(index + 1)]\n\(page)"
+            let pieces = block.count <= limit ? [block] : split(block, limit: limit)
+            for piece in pieces {
+                if !current.isEmpty, current.count + 2 + piece.count > limit {
+                    parts.append(current)
+                    current = ""
+                }
+                current = current.isEmpty ? piece : current + "\n\n" + piece
+            }
+        }
+        if !current.isEmpty { parts.append(current) }
+        return parts
+    }
+
+    private static func split(_ block: String, limit: Int) -> [String] {
+        var pieces: [String] = []
+        var current = ""
+        for line in block.split(whereSeparator: \.isNewline).map({ String($0.prefix(limit)) }) {
+            if !current.isEmpty, current.count + 1 + line.count > limit {
+                pieces.append(current)
+                current = ""
+            }
+            current = current.isEmpty ? line : current + "\n" + line
+        }
+        if !current.isEmpty { pieces.append(current) }
+        return pieces
+    }
+
+    private static func key(_ line: String) -> String {
+        line.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    private static func isDated(_ line: String) -> Bool {
+        dated.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length)) != nil
+    }
+}
 
 // MARK: - Report date
 
@@ -13,7 +116,7 @@ enum ReportDate {
     private static let pattern = try! NSRegularExpression(pattern:
         #"(\d{4})-(\d{1,2})-(\d{1,2})"#
         + #"|(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4}|\d{2})\b"#
-        + #"|(\d{1,2})(?:st|nd|rd|th)?[ \-]+([A-Za-z]{3,9})[ \-,.]+(\d{4})"#
+        + #"|(\d{1,2})(?:st|nd|rd|th)?[ \-/]+([A-Za-z]{3,9})[ \-,./]+(\d{4})"#
         + #"|([A-Za-z]{3,9})\.?[ \-]+(\d{1,2})(?:st|nd|rd|th)?,?[ \-]+(\d{4})"#)
     private static let words = try! NSRegularExpression(pattern:
         #"\b(?:(birth|dob|d\.o\.b|born|age|expiry|exp|valid|next visit|follow[- ]?up|review)"#
@@ -88,6 +191,22 @@ enum ReadingCheck {
             var checked = result
             if let low = result.low, !contains(number: low, in: line) { checked.low = nil }
             if let high = result.high, !contains(number: high, in: line) { checked.high = nil }
+            return checked
+        }
+    }
+
+    /// A result in words is kept when a line of the text names its test and says that result.
+    static func findings(_ findings: [LabFinding], in text: String) -> [LabFinding] {
+        let lines = text.split(whereSeparator: \.isNewline).map { normalized(String($0)) }
+        var seen: Set<String> = []
+        return findings.compactMap { finding in
+            let test = normalized(finding.test)
+            let result = normalized(finding.result)
+            guard test.count >= 2, !result.isEmpty, !seen.contains(test),
+                  let line = lines.first(where: { $0.contains(test) && $0.contains(result) }) else { return nil }
+            seen.insert(test)
+            var checked = finding
+            if let expected = finding.expected, !line.contains(normalized(expected)) { checked.expected = nil }
             return checked
         }
     }

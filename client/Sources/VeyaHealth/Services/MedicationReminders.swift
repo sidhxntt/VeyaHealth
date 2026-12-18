@@ -53,6 +53,15 @@ enum MedicationReminders {
 
     static let horizonDays = 14
     static let lateMinutes = 30
+    /// "Did you take it?" nudges are scheduled this far ahead only. Each takes one of iOS's 64 places; a day ahead
+    /// covers someone who opens the app only in the morning. When places run short, the plan keeps the soonest, so
+    /// what falls off is dose reminders days away, rebuilt at the next refresh.
+    static let lateHorizon: TimeInterval = 24 * 3600
+    /// How old a delivered reminder from an earlier day gets before it leaves Notification Centre.
+    static let staleAfter: TimeInterval = 6 * 3600
+    /// The note sent after the phone's time zone jumps (a long flight). Kept through every refresh.
+    nonisolated static let zoneNoteID = "med.zone"
+    private static let zoneKey = "med.zoneOffset"
     static let snoozeMinutes = 10
     /// What older versions kept: the identifiers they scheduled. All start with "med.", so the first refresh
     /// clears them anyway.
@@ -67,9 +76,9 @@ enum MedicationReminders {
         }
     }
 
-    /// A day as the reminders name it, "20261205": the calendar date of the day key (see `Day`).
-    static func dayCode(_ date: Date, calendar: Calendar = .current) -> String {
-        let parts = Day.components(Day.key(for: date, calendar: calendar))
+    /// A day key as the reminders name it, "20261205": its Gregorian date (see `Day`).
+    static func dayCode(_ key: Date) -> String {
+        let parts = Day.components(Day.key(fromKey: key))
         return String(format: "%04d%02d%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
@@ -93,20 +102,24 @@ enum MedicationReminders {
 
     /// The reminders to schedule, soonest first, at most `budget`: for each medicine with reminders on, every
     /// dose not yet logged over the next `horizonDays`, and a nudge `lateMinutes` after each dose in the next
-    /// 24 hours. When they don't all fit, the last place goes to a note at the time of the first left out.
-    static func plan(_ medications: [Medication], now: Date, early: Int, budget: Int, calendar: Calendar = .current) -> [PlannedReminder] {
+    /// 24 hours (`lateHorizon`). When they don't all fit, the last place goes to a note at the time of the first left out.
+    static func plan(_ medications: [Medication], now: Date, early: Int, budget: Int, calendar: Calendar = Day.calendar) -> [PlannedReminder] {
         var upcoming: [PlannedReminder] = []
-        let today = Day.key(for: now, calendar: calendar)
+        let today = Day.key(of: now, calendar: calendar)
         for medication in medications where medication.remindersOn && medication.schedule != .asNeeded {
             let slots = medication.slots
             let reminderID = medication.reminderID.uuidString
             let food = medication.food == .any ? nil : medication.food.title
             let details = [medication.doseText, food].compactMap { $0 }.joined(separator: " · ")
+            // With the app lock on, a reminder on the lock screen doesn't name the medicine.
+            let name = shownName(medication)
+            let lead = AppLock.isOn ? "Your medicine" : medication.name
             for offset in 0..<horizonDays {
                 let day = Day.adding(offset, to: today)
                 guard medication.isDue(on: day) else { continue }
-                let code = dayCode(day, calendar: calendar)
-                for slot in slots where medication.log(for: slot, on: day) == nil {
+                let code = dayCode(day)
+                // Only the course's own doses: none before its first, none after its last.
+                for slot in slots where medication.isDue(at: slot.minute, on: day) && medication.log(for: slot, on: day) == nil {
                     let due = Day.time(slot.minute, on: day, calendar: calendar)
                     func reminder(_ kind: PlannedReminder.Kind, at fire: Date, _ title: String, _ body: String) -> PlannedReminder {
                         PlannedReminder(kind: kind, fire: fire, medicationID: medication.syncID, reminderID: reminderID, slotID: slot.id,
@@ -114,11 +127,14 @@ enum MedicationReminders {
                     }
                     let fire = due.addingTimeInterval(TimeInterval(-early * 60))
                     if fire > now {
-                        upcoming.append(reminder(.dose, at: fire, early > 0 ? "\(medication.name) in \(early) minutes" : "Time for \(medication.name)", details))
+                        upcoming.append(reminder(.dose, at: fire, early > 0 ? "\(lead) in \(early) minutes" : "Time for \(name)", details))
+                    } else if due > now {
+                        // Added or edited inside the early window: the reminder comes at the dose's own time.
+                        upcoming.append(reminder(.dose, at: due, "Time for \(name)", details))
                     }
                     let late = due.addingTimeInterval(TimeInterval(lateMinutes * 60))
-                    if late > now, late.timeIntervalSince(now) <= 24 * 3600 {
-                        upcoming.append(reminder(.late, at: late, "Did you take \(medication.name)?",
+                    if late > now, late.timeIntervalSince(now) <= lateHorizon {
+                        upcoming.append(reminder(.late, at: late, "Did you take \(name)?",
                                                  "It was due at \(MedicationText.time(slot.minute)). Log it so your doses stay right."))
                     }
                 }
@@ -132,6 +148,12 @@ enum MedicationReminders {
                                     day: first.day, title: "Medicine reminder",
                                     body: "Open Veya Health to see your next dose and keep your reminders coming."))
         return kept
+    }
+
+    /// The medicine's name as a reminder shows it: its own, or "your medicine" while the app lock is on (a lock
+    /// screen is seen by other people; the cycle and men's health reminders never say what they're about either).
+    static func shownName(_ medication: Medication) -> String {
+        AppLock.isOn ? "your medicine" : medication.name
     }
 
     // MARK: Refreshing
@@ -149,6 +171,10 @@ enum MedicationReminders {
     /// Rebuilds the window from what's in `context`. Safe to call as often as you like (every launch and
     /// return to the app): a call while one is running makes it run once more, never two at once.
     static func refreshAll(in context: ModelContext) async {
+        // Running from memory (the store couldn't be read just now): its empty store would cancel every reminder,
+        // so the ones already scheduled stay as they are until the store can be read. The same for a late call with
+        // that store once the app has moved off it (`ModelStore.reopen`).
+        guard !ModelStore.isTemporary, !ModelStore.isRetired(context) else { return }
         container = context.container
         if running {
             again = true
@@ -183,10 +209,19 @@ enum MedicationReminders {
         let mine = pending.filter { $0.identifier.hasPrefix(prefix) }
         // A "remind me in 10 minutes" stays until its dose is logged.
         let snoozes = mine.filter { $0.identifier.hasPrefix(snoozePrefix) && !isSettled($0.content.userInfo, among: medications) }
-        let keep = Set(snoozes.map(\.identifier))
+        let keep = Set(snoozes.map(\.identifier)).union([zoneNoteID])
         center.removePendingNotificationRequests(withIdentifiers: mine.map(\.identifier).filter { !keep.contains($0) })
         // Reminders for doses logged since (here, or on another phone and pulled) leave Notification Centre.
-        let done = delivered.map(\.request).filter { $0.identifier.hasPrefix(prefix) && isSettled($0.content.userInfo, among: medications) }
+        // So do reminders from an earlier day once they're `staleAfter` old, so Notification Centre doesn't fill up
+        // with old days; an 11:50 PM reminder still stays past midnight.
+        let todayCode = dayCode(Day.today)
+        let stale = Date.now.addingTimeInterval(-staleAfter)
+        let done = delivered.filter { notification in
+            let request = notification.request
+            guard request.identifier.hasPrefix(prefix) else { return false }
+            if let dose = DoseAction.Target(request.content.userInfo), dose.day < todayCode, notification.date < stale { return true }
+            return isSettled(request.content.userInfo, among: medications)
+        }.map(\.request)
         if !done.isEmpty { center.removeDeliveredNotifications(withIdentifiers: done.map(\.identifier)) }
         if UserDefaults.standard.object(forKey: legacyKey) != nil { UserDefaults.standard.removeObject(forKey: legacyKey) }
 
@@ -196,7 +231,30 @@ enum MedicationReminders {
         for item in plan(medications, now: .now, early: NotificationPrefs.medicineEarly, budget: room) {
             center.add(request(for: item), withCompletionHandler: nil)
         }
+        noteTimeZoneJump(medications)
         scheduleBackgroundRefresh()
+    }
+
+    /// After the phone's time zone moves three hours or more (a long flight), doses follow the new local clock:
+    /// the same calendar day can come round again with its dose already logged, or a day can be skipped, so the gap
+    /// since the last dose is no longer the usual one. One note says so. Clock changes of an hour don't count.
+    private static func noteTimeZoneJump(_ medications: [Medication]) {
+        let offset = TimeZone.current.secondsFromGMT()
+        let defaults = UserDefaults.standard
+        let before = defaults.object(forKey: zoneKey) as? Int
+        defaults.set(offset, forKey: zoneKey)
+        guard let before, abs(offset - before) >= 3 * 3600,
+              medications.contains(where: { $0.isActive && $0.remindersOn && $0.schedule != .asNeeded }) else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "You\u{2019}ve changed time zones"
+        content.body = "Your dose times now follow the local clock, so the gap since your last dose may not be the usual one. "
+            + "Check when you last took each medicine before your next dose."
+        content.sound = NotificationPrefs.sound
+        content.threadIdentifier = "medicines"
+        content.interruptionLevel = .timeSensitive
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 2, repeats: false)
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: zoneNoteID, content: content, trigger: trigger),
+                                               withCompletionHandler: nil)
     }
 
     /// Whether a reminder's dose no longer needs it: logged, or its medicine or dose is gone or stopped. The
@@ -224,12 +282,13 @@ enum MedicationReminders {
             content.categoryIdentifier = category
             content.userInfo = DoseAction.Target(medicationID: item.medicationID, slotID: item.slotID, day: item.day, minute: item.minute).userInfo
         }
-        let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: item.fire)
+        let parts = Day.trigger(item.fire)
         return UNNotificationRequest(identifier: item.identifier, content: content,
                                      trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false))
     }
 
     /// Cancels a dose's reminders straight after it's logged in the app (the save also triggers a refresh).
+    /// `date` is the dose's day key.
     static func doseLogged(_ medication: Medication, slot: DoseSlotTime, on date: Date) {
         let ids = [PlannedReminder.Kind.dose, .late, .snooze].map {
             identifier($0, reminderID: medication.reminderID.uuidString, slotID: slot.id, day: dayCode(date))
@@ -316,8 +375,11 @@ enum MedicationReminders {
         let store = container ?? ModelStore.shared
         let work = Task { @MainActor in
             await refreshAll(in: store.mainContext)
-            // Checks too, so an alert doesn't wait for the app to be opened (Apple Health is read if it's due).
-            await CheckEngine.runInBackground(container: store)
+            // Checks too, so an alert doesn't wait for the app to be opened (Apple Health is read if it's due); not
+            // from an empty store in memory (`ModelStore.isTemporary`), whose caches would say there's nothing.
+            if !ModelStore.isTemporary { await CheckEngine.runInBackground(container: store) }
+            // The health magazine's newest issue, so it's there before the app is next opened.
+            await MagazineIssue.refresh()
         }
         task.expirationHandler = { work.cancel() }
         Task { @MainActor in
@@ -349,25 +411,37 @@ enum MedicationReminders {
     /// Does what was chosen on a dose reminder without opening the app: logs the dose taken or skipped (through
     /// the app's store, so it syncs like any other log) and clears its reminders, or reminds again in 10
     /// minutes. Returns once it's saved.
+    ///
+    /// The app is often closed when this runs (a launch in the background, sync not started), so the save is
+    /// journaled here, stamped with the time of the tap (`SyncEngine.journalSave`): otherwise it would go up at the
+    /// next open stamped with the last sync, and an older change from another phone could beat it.
     static func respond(_ action: DoseAction) async {
-        await respond(action, in: (container ?? ModelStore.shared).mainContext)
+        let tapped = Day.now
+        if let changes = await respond(action, in: (container ?? ModelStore.shared).mainContext) {
+            SyncEngine.shared.journalSave(changes, at: tapped)
+        }
     }
 
-    static func respond(_ action: DoseAction, in context: ModelContext) async {
+    /// Returns what Taken or Skip saved, for the journal (nil for a snooze, or when nothing was saved).
+    @discardableResult
+    static func respond(_ action: DoseAction, in context: ModelContext) async -> SyncJournal.Changes? {
         let target = action.target
-        guard let day = day(fromCode: target.day) else { return }
+        guard let day = day(fromCode: target.day) else { return nil }
         var descriptor = FetchDescriptor<Medication>(predicate: Medication.matching(target.medicationID))
         descriptor.fetchLimit = 1
-        guard let medication = try? context.fetch(descriptor).first else { return }
+        guard let medication = try? context.fetch(descriptor).first else { return nil }
         let slot = medication.slot(id: target.slotID) ?? DoseSlotTime(id: target.slotID, minute: target.minute)
         switch action.kind {
         case .taken, .skipped:
             medication.mark(slot, on: day, taken: action.kind == .taken, toggle: false, in: context)
-            try? context.save()
+            // Read before the save, while a deleted duplicate log can still be read.
+            let changes = SyncJournal.Changes(of: context)
+            let saved = (try? context.save()) != nil
             doseLogged(medication, slot: slot, on: day)
+            return saved ? changes : nil
         case .snooze:
             let content = UNMutableNotificationContent()
-            content.title = "Time for \(medication.name)"
+            content.title = "Time for \(shownName(medication))"
             content.body = [medication.doseText, medication.food == .any ? nil : medication.food.title].compactMap { $0 }.joined(separator: " · ")
             content.sound = NotificationPrefs.sound
             content.threadIdentifier = "medicines"
@@ -377,6 +451,7 @@ enum MedicationReminders {
             let id = identifier(.snooze, reminderID: medication.reminderID.uuidString, slotID: slot.id, day: target.day)
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(snoozeMinutes * 60), repeats: false)
             try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
+            return nil
         }
     }
 

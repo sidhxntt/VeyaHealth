@@ -66,7 +66,7 @@ All `/v1` routes except sign-in need `Authorization: Bearer <access token>`.
 
 Sign-in endpoints allow 30 tries per 15 minutes per IP (the caller's real address only with `FORWARDED_ALLOW_IPS` set behind a proxy: see Production); linking, 30 per 15 minutes per person.
 
-**Flood limits** (`app/api/limits.py`), per person, answered 429 with `Retry-After`: sync pushes 60 and pulls 120 a minute; document uploads and retries 30 a minute and 300 a day; other document requests 600 a minute (`SYNC_PUSHES_PER_MINUTE`, `SYNC_PULLS_PER_MINUTE`, `UPLOADS_PER_MINUTE`, `UPLOADS_PER_DAY`, `DOCUMENT_READS_PER_MINUTE`). Request bodies over the cap are refused with 413 before they're read: 2 MB for JSON (`MAX_BODY_MB`), 16 MB for a sync push (`MAX_SYNC_PUSH_MB`), 9 MB for Care+'s meal photo, `MAX_UPLOAD_MB` plus 1 MB for an upload. If Redis is down, every limit is counted in each API process instead (never switched off).
+**Flood limits** (`app/api/limits.py`), per person, answered 429 with `Retry-After`: sync pushes 60 and pulls 120 a minute; document uploads and retries 120 a minute and 300 a day; other document requests 600 a minute (`SYNC_PUSHES_PER_MINUTE`, `SYNC_PULLS_PER_MINUTE`, `UPLOADS_PER_MINUTE`, `UPLOADS_PER_DAY`, `DOCUMENT_READS_PER_MINUTE`). Request bodies over the cap are refused with 413 before they're read: 2 MB for JSON (`MAX_BODY_MB`), 16 MB for a sync push (`MAX_SYNC_PUSH_MB`), 9 MB for Care+'s meal photo, `MAX_UPLOAD_MB` plus 1 MB for an upload. If Redis is down, every limit is counted in each API process instead (never switched off).
 
 **Merging** (`services/accounts.py`): records move over (where both have one, this account's stays; a deletion here gives way to the other's live copy; every moved record gets a new cursor so other phones pull it), documents, phones and sign-ins move over, the other account's sessions end, and it's deleted.
 
@@ -144,6 +144,7 @@ Most of Veya Health runs on the phone; the server's costs are Claude tokens, tex
 - Each accepted change gets the next number from a Postgres sequence. A device keeps the last `cursor` it saw and pulls `since` it, page by page, while `has_more` is true.
 - The app's loop (`client/Sources/VeyaHealth/Sync/SyncEngine.swift`): push local changes → pull since the cursor → apply → save the cursor. It pushes a moment after any save, and pushes then pulls when the app comes back to the foreground.
 - Each SwiftData model has a `syncID` (the record id), and its payload is its stored properties by name. Logs point at their parent's `syncID` (`medication`, `goal`, `challenge`, `plan`). The profile and settings in UserDefaults are the `profile` and `setting` records, id `me`.
+- Fields an app version doesn't know (a newer one wrote them) are kept from the pull and sent back underneath its own fields when it edits the record, so an older app never drops them (`SyncUnknown` in `client/Sources/VeyaHealth/Sync/SyncRecords.swift`).
 - Document pages go through `/v1/documents`, one upload per page, named `<fileID>-<page>` in `client_id`.
 
 ## Demo data
@@ -179,7 +180,7 @@ Copy `.env.example` to `.env` (`make env`, which `make up` does for you). For de
 | `APPLE_SIGNIN_KEY`, `APNS_KEY` | The same two keys as text (newlines as `\n`) instead of files, for a host that keeps secrets as variables (Railway) |
 | `ANTHROPIC_API_KEY` | Real Care+ answers and model-based document reading |
 | `LLM_MODEL`, `CARE_REQUESTS_PER_MINUTE`, `CARE_DAILY_TOKENS`, `CARE_HOLD_TOKENS` | Defaults `claude-sonnet-5-5`, 20, 200,000, 6,000 |
-| `SYNC_PUSHES_PER_MINUTE`, `SYNC_PULLS_PER_MINUTE`, `UPLOADS_PER_MINUTE`, `UPLOADS_PER_DAY`, `DOCUMENT_READS_PER_MINUTE` | Flood limits per person. Defaults 60, 120, 30, 300, 600 |
+| `SYNC_PUSHES_PER_MINUTE`, `SYNC_PULLS_PER_MINUTE`, `UPLOADS_PER_MINUTE`, `UPLOADS_PER_DAY`, `DOCUMENT_READS_PER_MINUTE` | Flood limits per person. Defaults 60, 120, 120, 300, 600 |
 | `MAX_BODY_MB`, `MAX_SYNC_PUSH_MB` | Largest request body (JSON, a sync push). Defaults 2, 16 |
 | `SESSION_CACHE_SECONDS` | How long a signed-in request's check is kept in Redis (default 60; 0 checks the database every time). Signing out, revoking, renaming, merging and deleting clear it at once |
 | `DOCUMENT_JOBS` | Documents the worker reads at once (default 0: one per CPU of its container, at most 4). Set it to the worker's vCPUs if the host gives no CPU quota |

@@ -90,7 +90,7 @@ struct ChallengesHomeView: View {
         }
         .skyBackground(.challenges)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .enableInjection()
     }
 
@@ -134,7 +134,12 @@ struct ChallengesHomeView: View {
 
     private var eyebrowLine: String {
         if challenges.isEmpty { return "Private to you" }
-        return "\(active.count) running · \(past.filter { $0.outcome == .passed }.count) passed"
+        // "Running" is only what's still going, as Today at a glance counts it. A challenge that has ended waits in
+        // Active until its result is seen: it's named as ended, never counted as running.
+        let running = challenges.filter { $0.outcome == .active }.count
+        let ended = active.count - running
+        let passed = past.filter { $0.outcome == .passed }.count
+        return "\(running) running" + (ended > 0 ? " · \(ended) ended" : "") + " · \(passed) passed"
     }
 
     // MARK: Intro
@@ -255,11 +260,12 @@ private struct ActiveChallengeCard: View {
     let line: String
 
     var body: some View {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let today = calendar.startOfDay(for: Day.now)
         let days = (0..<7).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }
         let progress = min(1, Double(challenge.daysCompleted) / Double(challenge.effectiveGoal))
-        let loggedToday = challenge.log(on: today) != nil
+        let todayKey = Day.key(of: today, calendar: calendar)
+        let loggedToday = challenge.log(on: todayKey) != nil
 
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 8) {
@@ -320,7 +326,7 @@ private struct ActiveChallengeCard: View {
 
             HStack(spacing: 6) {
                 Image(systemName: loggedToday ? "checkmark.circle.fill" : "hand.tap.fill")
-                Text(loggedToday ? (challenge.kept(on: today) ? "\(challenge.kind.winLabel) today" : "Slip logged today") : "Log today")
+                Text(loggedToday ? (challenge.kept(on: todayKey) ? "\(challenge.kind.winLabel) today" : "Slip logged today") : "Log today")
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.right")
             }
@@ -342,8 +348,9 @@ private struct ActiveChallengeCard: View {
 
     @ViewBuilder
     private func dot(for day: Date, today: Date) -> some View {
-        let started = Day.key(for: day) >= challenge.startDate
-        if let log = challenge.log(on: day) {
+        let key = Day.key(of: day)
+        let started = key >= challenge.startDate
+        if let log = challenge.log(on: key) {
             Image(systemName: log.kept ? "checkmark" : "xmark")
                 .font(Typography.caption)
                 .fontWeight(.bold)
@@ -352,7 +359,7 @@ private struct ActiveChallengeCard: View {
                 .background(log.kept ? Color.white : Color.white.opacity(0.2), in: Circle())
         } else {
             Circle()
-                .strokeBorder(.white.opacity(started ? 0.6 : 0.2), style: StrokeStyle(lineWidth: 1.5, dash: Calendar.current.isDate(day, inSameDayAs: today) ? [3, 3] : []))
+                .strokeBorder(.white.opacity(started ? 0.6 : 0.2), style: StrokeStyle(lineWidth: 1.5, dash: Day.calendar.isDate(day, inSameDayAs: today) ? [3, 3] : []))
                 .frame(width: 26, height: 26)
         }
     }

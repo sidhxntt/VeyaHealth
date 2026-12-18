@@ -237,13 +237,16 @@ enum BodySymptom: String, Codable, CaseIterable, Identifiable, Sendable {
 final class CycleEntry {
     /// Its id on the server and on every other device (see SyncEngine).
     var syncID: String = UUID().uuidString
+    /// A newer app's fields from the last pull, kept to send back (SyncRecords › SyncUnknown).
+    var syncUnknown: String = ""
     var day: Date
     var flowRaw: String
     var symptomsRaw: [String]
     var note: String = ""
 
+    /// On the day the instant `day` falls on (local midnight from a calendar, or now).
     init(day: Date, flow: Flow, symptoms: [BodySymptom], note: String = "") {
-        self.day = Day.key(for: day)
+        self.day = Day.key(of: day)
         flowRaw = flow.rawValue
         symptomsRaw = symptoms.map(\.rawValue)
         self.note = note
@@ -342,7 +345,7 @@ struct CycleSummary: Sendable {
     /// `days` hold local midnights (`CycleEntry.snapshot`), so the maths runs in the person's calendar. Days
     /// further ahead than tomorrow (logged while the phone's date was moved forward) are left out.
     static func build(_ days: [CycleDay], now: Date = Day.now) -> CycleSummary {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let today = calendar.startOfDay(for: now)
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today
         let days = days.filter { calendar.startOfDay(for: $0.day) <= tomorrow }
@@ -413,7 +416,7 @@ struct CycleSummary: Sendable {
     /// Predicted period days in the next two cycles.
     func predictedPeriodDays(now: Date = .now) -> Set<Date> {
         guard let next = nextStart, lateBy == 0 else { return [] }
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         var out: Set<Date> = []
         for cycle in 0..<2 {
             guard let start = calendar.date(byAdding: .day, value: cycle * averageCycle, to: next) else { continue }
@@ -468,7 +471,7 @@ enum CycleCache {
     /// started within the 45 days before it. Shown on symptom notes.
     static func label(on date: Date) -> String? {
         guard UserProfile.current.womensHealthEnabled else { return nil }
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let day = calendar.startOfDay(for: date)
         guard let start = summary.starts.last(where: { $0 <= day }),
               let offset = calendar.dateComponents([.day], from: start, to: day).day, offset < 45 else { return nil }
@@ -491,7 +494,7 @@ enum CycleCache {
 enum PregnancyGuide {
     /// Weeks and days pregnant from the due date (40 weeks).
     static func progress(due: Date, now: Date = .now) -> (week: Int, day: Int, trimester: Int)? {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let left = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: due)).day ?? 0
         let along = 280 - left
         guard along >= 0, along <= 300 else { return nil }
@@ -578,7 +581,7 @@ struct Screening: Identifiable, Hashable {
             return true
         }.map { screening in
             let last = person.details.screenings?[screening.id]
-            let due = last.map { (Calendar.current.dateComponents([.day], from: $0, to: .now).day ?? 0) >= screening.every } ?? true
+            let due = last.map { (Day.calendar.dateComponents([.day], from: $0, to: .now).day ?? 0) >= screening.every } ?? true
             return (screening, last, due)
         }
     }

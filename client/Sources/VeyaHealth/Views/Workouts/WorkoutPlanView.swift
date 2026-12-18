@@ -22,7 +22,7 @@ struct WorkoutPlanView: View {
     @Environment(\.openCare) private var openCare
     @Query(sort: \WorkoutPlan.createdAt, order: .reverse) private var plans: [WorkoutPlan]
     @Query(sort: \PersonalGoal.createdAt) private var allGoals: [PersonalGoal]
-    @State private var selected = Calendar.current.startOfDay(for: Day.now)
+    @State private var selected = Day.calendar.startOfDay(for: Day.now)
     @State private var tab: Tab = .plan
 
     private var workoutGoals: [PersonalGoal] { allGoals.filter { $0.area.program == .workout } }
@@ -36,7 +36,8 @@ struct WorkoutPlanView: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
+        .adoptsGymSet()
         .enableInjection()
     }
 
@@ -47,7 +48,7 @@ struct WorkoutPlanView: View {
 
     /// Monday to Sunday of this week.
     private var week: [Date] {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let today = calendar.startOfDay(for: Day.now)
         let mondayOffset = (calendar.component(.weekday, from: today) + 5) % 7
         return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0 - mondayOffset, to: today) }
@@ -119,7 +120,8 @@ struct WorkoutPlanView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .center, spacing: 0) {
+                    // The cyclist sits on the title's line, clear of Adjust above it (it used to crowd the button).
+                    HStack(alignment: .bottom, spacing: 12) {
                         VStack(alignment: .leading, spacing: 6) {
                             Eyebrow("Week \(plan.week) of 4 · \(plan.answers.goal.title)", color: (photoTheme?.tone ?? Sky.workouts.eyebrow))
                             Text("Your Workout Plan")
@@ -131,9 +133,10 @@ struct WorkoutPlanView: View {
                         }
                         Spacer(minLength: 0)
                         LottieArt("Cycling")
-                            .frame(width: 112, height: 112)
+                            .frame(width: 92, height: 92)
                             .accessibilityHidden(true)
                     }
+                    .padding(.top, 20)
 
                     weekStrip(plan, tint: tint)
                         .padding(.top, 18)
@@ -179,11 +182,12 @@ struct WorkoutPlanView: View {
     /// Monday to Sunday: the session's icon on training days (a green check once
     /// done), a faint dot on rest days; today ringed, the chosen day filled.
     private func weekStrip(_ plan: WorkoutPlan, tint: DepthTint) -> some View {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         return HStack(spacing: 0) {
             ForEach(week, id: \.self) { day in
-                let session = plan.session(on: day)
-                let done = session.flatMap { plan.log(for: $0, on: day) }?.done == true
+                let key = Day.key(of: day, calendar: calendar)
+                let session = plan.session(on: key)
+                let done = session.flatMap { plan.log(for: $0, on: key) }?.done == true
                 let isSelected = calendar.isDate(day, inSameDayAs: selected)
                 let isToday = calendar.isDateInToday(day)
                 Button {
@@ -236,10 +240,10 @@ struct WorkoutPlanView: View {
     /// continue, or look back), or a rest day.
     @ViewBuilder
     private func dayCard(_ plan: WorkoutPlan, tint: DepthTint) -> some View {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let dayName = calendar.isDateInToday(selected) ? "Today" : selected.formatted(.dateTime.weekday(.wide))
-        if let session = plan.session(on: selected) {
-            let log = plan.log(for: session, on: selected)
+        if let session = plan.session(on: Day.key(of: selected, calendar: calendar)) {
+            let log = plan.log(for: session, on: Day.key(of: selected, calendar: calendar))
             let ticked = log?.ticked.count ?? 0
             let total = session.all.count
             VStack(alignment: .leading, spacing: 0) {
@@ -321,7 +325,7 @@ struct WorkoutPlanView: View {
     // MARK: Subtabs
 
     private func date(for weekday: Int) -> Date {
-        week.first { Calendar.current.component(.weekday, from: $0) == weekday } ?? .now
+        week.first { Day.calendar.component(.weekday, from: $0) == weekday } ?? .now
     }
 
     private func planList(_ plan: WorkoutPlan, tint: DepthTint) -> some View {
@@ -329,7 +333,7 @@ struct WorkoutPlanView: View {
             ForEach(Array(plan.content.sessions.enumerated()), id: \.element.id) { index, session in
                 if index > 0 { Divider().overlay((photoTheme?.cream ?? Theme.ink).opacity(0.06)) }
                 let day = date(for: session.weekday)
-                let done = plan.log(for: session, on: day)?.done == true
+                let done = plan.log(for: session, on: Day.key(of: day))?.done == true
                 Button { onOpenSession(session.id, day) } label: {
                     HStack(spacing: 12) {
                         Text(Calendar.current.shortWeekdaySymbols[session.weekday - 1])
@@ -504,4 +508,30 @@ struct WorkoutPlanView: View {
             .padding(.top, 6)
         }
     }
+}
+
+// MARK: - The gym set
+
+/// A plan made before the gym set is moved onto it when a workout screen opens
+/// (`WorkoutPlan.adoptGymSet`): its strength sessions' Workout lists are made again
+/// from the 23 exercises that have a demo. It runs again if an older copy of the
+/// plan arrives by sync, and does nothing once the plan is on the gym set.
+private struct GymSetAdoption: ViewModifier {
+    @Environment(\.modelContext) private var context
+    @Query(sort: \WorkoutPlan.createdAt, order: .reverse) private var plans: [WorkoutPlan]
+    @Query(sort: \SymptomNote.createdAt) private var notes: [SymptomNote]
+    @Query private var documents: [MedicalDocument]
+
+    func body(content: Content) -> some View {
+        content.task(id: plans.first?.contentJSON) {
+            guard let plan = plans.first, plan.needsGymSet else { return }
+            plan.adoptGymSet(context: PlanContext.build(notes: notes, documents: documents))
+            try? context.save()
+        }
+    }
+}
+
+extension View {
+    /// On the workout screens: see `GymSetAdoption`.
+    func adoptsGymSet() -> some View { modifier(GymSetAdoption()) }
 }

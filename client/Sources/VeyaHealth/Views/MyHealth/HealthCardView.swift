@@ -162,7 +162,7 @@ struct HealthCardView: View {
         // On a photograph, the photograph seen from inside.
         .adaptiveGround(.clear)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .sensoryFeedback(.impact(weight: .medium), trigger: flips)
         .sensoryFeedback(.selection, trigger: finishRaw)
         .onAppear {
@@ -461,6 +461,9 @@ struct CardInfo {
     let band: String
     let conditions: [String]
     let allergies: [String]
+    /// Whether each was ever answered: an unanswered list is "not recorded", never "none".
+    let conditionsAnswered: Bool
+    let allergiesAnswered: Bool
     let medicines: [String]
     let emergency: (name: String?, phone: String?)
     let doctor: (name: String?, phone: String?)
@@ -486,14 +489,16 @@ struct CardInfo {
         band = profile.band
         conditions = (d.conditions ?? []).map(\.title).sorted() + (d.otherConditions ?? [])
         allergies = (d.medicineAllergies ?? []) + (d.otherAllergies ?? [])
+        conditionsAnswered = d.conditions != nil || !(d.otherConditions ?? []).isEmpty
+        allergiesAnswered = d.medicineAllergies != nil || d.otherAllergies != nil
         medicines = medications
-            .filter { $0.durationDays == 0 || Day.adding($0.durationDays, to: Day.key(for: $0.startDate)) > Day.today }
+            .filter(\.isActive)
             .map { "\($0.name) \($0.doseText)" }
         emergency = (d.emergencyName, d.emergencyPhone)
         doctor = (d.doctorName, d.doctorPhone)
         // A steady card number from the name and birthday.
         var hash: UInt64 = 5381
-        for byte in "\(person.name)\(person.birthday?.timeIntervalSince1970 ?? 0)".utf8 { hash = (hash &* 33) &+ UInt64(byte) }
+        for byte in "\(person.name)\(person.birthday.map { Day.key(of: $0).timeIntervalSince1970 } ?? 0)".utf8 { hash = (hash &* 33) &+ UInt64(byte) }
         let digits = String(format: "%012llu", hash % 1_000_000_000_000)
         number = stride(from: 0, to: 12, by: 4).map { start in
             let lower = digits.index(digits.startIndex, offsetBy: start)
@@ -524,6 +529,7 @@ struct CardInfo {
         name = other.name; age = other.age; sex = other.sex; bloodGroup = other.bloodGroup
         heightCm = other.heightCm; weightKg = other.weightKg; score = other.score; band = other.band
         conditions = other.conditions; allergies = other.allergies; medicines = other.medicines
+        conditionsAnswered = other.conditionsAnswered; allergiesAnswered = other.allergiesAnswered
         emergency = other.emergency; doctor = other.doctor; number = other.number; since = other.since
         womens = other.womens
         mens = other.mens
@@ -544,8 +550,8 @@ struct CardInfo {
         var lines = ["VEYA HEALTH CARD", "Name: \(name)"]
         if let age { lines.append("Age: \(age)") }
         if let bloodGroup { lines.append("Blood group: \(bloodGroup)") }
-        lines.append("Allergies: \(allergies.isEmpty ? "none listed" : allergies.joined(separator: ", "))")
-        lines.append("Conditions: \(conditions.isEmpty ? "none listed" : conditions.joined(separator: ", "))")
+        lines.append("Allergies: \(allergies.isEmpty ? (allergiesAnswered ? "none known" : "not recorded") : allergies.joined(separator: ", "))")
+        lines.append("Conditions: \(conditions.isEmpty ? (conditionsAnswered ? "none known" : "not recorded") : conditions.joined(separator: ", "))")
         if !medicines.isEmpty { lines.append("Medicines: \(medicines.joined(separator: ", "))") }
         if let womens { lines.append("Women's health: \(womens)") }
         if let mens { lines.append("Men's health: \(mens)") }
@@ -657,8 +663,8 @@ private struct CardFace: View {
                 // Blood group, allergies and conditions at a glance.
                 HStack(spacing: 8) {
                     pill("drop.fill", info.bloodGroup ?? "Blood —")
-                    pill("allergens", info.allergies.isEmpty ? "No allergies" : "\(info.allergies.count) allerg\(info.allergies.count == 1 ? "y" : "ies")")
-                    pill("cross.case.fill", info.conditions.isEmpty ? "None" : "\(info.conditions.count)")
+                    pill("allergens", info.allergies.isEmpty ? (info.allergiesAnswered ? "No allergies" : "Allergies not set") : "\(info.allergies.count) allerg\(info.allergies.count == 1 ? "y" : "ies")")
+                    pill("cross.case.fill", info.conditions.isEmpty ? (info.conditionsAnswered ? "None" : "Not set") : "\(info.conditions.count)")
                 }
                 .padding(.top, 14)
 
@@ -835,15 +841,15 @@ private struct CardBack: View {
                 .padding(.top, 90)
 
                 VStack(alignment: .leading, spacing: 10) {
-                    row("allergens", "Allergies", info.allergies.isEmpty ? "None listed" : info.allergies.joined(separator: ", "), alert: !info.allergies.isEmpty)
-                    row("cross.case.fill", "Conditions", info.conditions.isEmpty ? "None listed" : info.conditions.joined(separator: ", "))
+                    row("allergens", "Allergies", info.allergies.isEmpty ? (info.allergiesAnswered ? "None known" : "Not recorded") : info.allergies.joined(separator: ", "), alert: !info.allergies.isEmpty)
+                    row("cross.case.fill", "Conditions", info.conditions.isEmpty ? (info.conditionsAnswered ? "None known" : "Not recorded") : info.conditions.joined(separator: ", "))
                     if let womens = info.womens {
                         row("figure.stand.dress", "Women's health", womens, alert: info.womens?.hasPrefix("Pregnant") == true)
                     }
                     if let mens = info.mens {
                         row("figure.stand", "Men's health", mens, alert: MensCache.summary.latest.map { $0.systolic >= 140 || $0.diastolic >= 90 } ?? false)
                     }
-                    row("pills.fill", "Medicines", info.medicines.isEmpty ? "None" : info.medicines.prefix(4).joined(separator: ", ") + (info.medicines.count > 4 ? " +\(info.medicines.count - 4)" : ""))
+                    row("pills.fill", "Medicines", info.medicines.isEmpty ? "None" : info.medicines.prefix(4).joined(separator: ", ") + (info.medicines.count > 4 ? " +\(info.medicines.count - 4) more" : ""), lines: 5)
                     row("phone.fill", "Call", [info.emergency.name.map { "\($0) \(info.emergency.phone ?? "")" }, info.doctor.name.map { "Dr \($0) \(info.doctor.phone ?? "")" }].compactMap { $0 }.joined(separator: " · ").nonEmpty ?? "Add a contact in Edit profile")
                 }
                 .padding(.top, 16)
@@ -877,7 +883,7 @@ private struct CardBack: View {
         .shadow(color: finish.mesh[6].opacity(0.45), radius: 28, x: light.x * 14, y: 22 - light.y * 8)
     }
 
-    private func row(_ symbol: String, _ title: String, _ value: String, alert: Bool = false) -> some View {
+    private func row(_ symbol: String, _ title: String, _ value: String, alert: Bool = false, lines: Int = 2) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .bold))
@@ -890,8 +896,8 @@ private struct CardBack: View {
                     .opacity(0.65)
                 Text(value)
                     .font(Typography.drawn(14, .semibold))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
+                    .lineLimit(lines)
+                    .minimumScaleFactor(lines > 2 ? 0.7 : 0.8)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

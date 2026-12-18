@@ -36,6 +36,9 @@ struct TalkBox<Screen: View, Field: View>: View {
     /// What's typed, on the white key beside its mic.
     var field: Field
     var screen: Screen
+    /// Room kept clear inside the box at its top and bottom when it fills the whole display (Care+): the status
+    /// bar and the home indicator. The screen starts below the top one and the keys sit above the bottom one.
+    var edges: EdgeInsets
 
     init(
         tone: Color,
@@ -47,6 +50,7 @@ struct TalkBox<Screen: View, Field: View>: View {
         glyph: TalkGlyph = .none,
         ping: Int,
         sending: Bool,
+        edges: EdgeInsets = EdgeInsets(),
         onBack: @escaping () -> Void,
         onType: @escaping () -> Void,
         onHoldStart: @escaping () -> Void,
@@ -64,6 +68,7 @@ struct TalkBox<Screen: View, Field: View>: View {
         self.glyph = glyph
         self.ping = ping
         self.sending = sending
+        self.edges = edges
         self.onBack = onBack
         self.onType = onType
         self.onHoldStart = onHoldStart
@@ -85,15 +90,15 @@ struct TalkBox<Screen: View, Field: View>: View {
     var body: some View {
         GeometryReader { geo in
             let W = geo.size.width, H = geo.size.height
-            let grillTop = H - M.grillFromBottom
-            let keysTop = H - M.keysFromBottom
-            let screenHeight = max(120, grillTop - 14 - M.inset)
+            let grillTop = H - edges.bottom - M.grillFromBottom
+            let keysTop = H - edges.bottom - M.keysFromBottom
+            let screenHeight = max(120, grillTop - 14 - M.inset - edges.top)
             ZStack(alignment: .topLeading) {
                 TalkCast(motion: motion, ink: ink, reduced: reduced)
                 ZStack(alignment: .topLeading) {
                     TalkShell(motion: motion, tone: tone, ink: ink, reduced: reduced)
                     screenWell(width: W - 2 * M.inset, height: screenHeight)
-                        .offset(x: M.inset, y: M.inset)
+                        .offset(x: M.inset, y: M.inset + edges.top)
                     TalkGrill(motion: motion, ink: ink, glint: glint, still: reduced)
                         .frame(width: W - 60, height: M.grillHeight)
                         .offset(x: 30, y: grillTop)

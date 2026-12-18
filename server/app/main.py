@@ -19,7 +19,7 @@ from starlette.routing import Match
 from app import keycheck
 from app.api import limits
 from app.api.idempotency import idempotency
-from app.api.routes import app_config, auth, care, devices, documents, health, me, ops, sync
+from app.api.routes import app_config, auth, care, devices, documents, health, magazine, me, ops, sync
 from app.config import get_settings, production_problems
 from app.observability import logs, metrics, sentry
 from app.security.crypto import cipher
@@ -172,7 +172,17 @@ def create_app() -> FastAPI:
             usage.reset_zone(zone)
             logs.request_id.reset(token)
 
-    for router in (health.router, auth.router, me.router, care.router, devices.router, app_config.router, ops.router, ops.admin):
+    for router in (
+        health.router,
+        auth.router,
+        me.router,
+        care.router,
+        devices.router,
+        app_config.router,
+        magazine.router,
+        ops.router,
+        ops.admin,
+    ):
         app.include_router(router)
     # Flood limits per person, on the routers so the routes stay as they are (app/api/limits.py).
     app.include_router(sync.router, dependencies=[Depends(limits.sync_limit)])

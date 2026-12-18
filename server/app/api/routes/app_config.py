@@ -31,5 +31,9 @@ async def app_config(
     return {
         "minimum_version": settings.min_app_version or None,
         "app_store_url": settings.app_store_url or None,
-        "features": {"care": settings.feature_care, "document_reading": settings.feature_document_reading},
+        "features": {
+            "care": settings.feature_care,
+            "document_reading": settings.feature_document_reading,
+            "magazine": settings.feature_magazine,
+        },
     }

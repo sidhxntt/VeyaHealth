@@ -132,8 +132,9 @@ struct PanicScreen: View {
     @State private var startedAt = 0.0
 
     private static let facts = [
-        "What you're feeling is panic. It's frightening, and it isn't dangerous.",
-        "Your racing heart is adrenaline, your body's alarm. It will settle.",
+        // Never stated as fact: the app can't know it's panic (18 Dec).
+        "This feels like panic. It's frightening, but panic passes and doesn't harm you.",
+        "In panic, a racing heart is adrenaline, your body's alarm. It settles.",
         "Panic peaks in about 10 minutes, then fades. You only need to ride it out.",
         "Long, slow breaths out tell your body it's safe.",
         "You don't have to fight it. Let it pass through, like a wave.",
@@ -545,7 +546,8 @@ struct ThoughtCheckScreen: View {
             dock: BreathDock(
                 options: [],
                 selected: 0,
-                status: saved ? "Before \(Int(before))% → now \(Int(after))%" : "Question \(page + 1) of \(pages)",
+                // Says why the arrow is resting while the line is empty (it did nothing and said nothing, 18 Dec).
+                status: saved ? "Before \(Int(before))% → now \(Int(after))%" : (canContinue ? "Question \(page + 1) of \(pages)" : "Write a line to go on"),
                 onSelect: { _ in },
                 mainSymbol: saved ? "checkmark" : page == pages - 1 ? "checkmark" : "arrow.right",
                 mainLabel: saved ? "Done" : page == pages - 1 ? "Save" : "Continue",
@@ -895,7 +897,7 @@ struct GratitudeScreen: View {
             clock.start()
             guard !loaded else { return }
             loaded = true
-            if let today = entries.first(where: { Calendar.current.isDateInToday($0.day) }) {
+            if let today = entries.first(where: { Day.calendar.isDateInToday($0.day) }) {
                 let lines = today.note.components(separatedBy: "\n")
                 things = (0..<3).map { $0 < lines.count ? lines[$0] : "" }
                 saved = true
@@ -917,7 +919,7 @@ struct GratitudeScreen: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .modifier(BreathGlass(shape: RoundedRectangle(cornerRadius: 16, style: .continuous)))
                 }
-                let earlier = entries.filter { !Calendar.current.isDateInToday($0.day) }.prefix(5)
+                let earlier = entries.filter { !Day.calendar.isDateInToday($0.day) }.prefix(5)
                 if !earlier.isEmpty {
                     Text("Earlier").font(Typography.caption).opacity(0.7).padding(.top, 6)
                     ForEach(Array(earlier)) { entry in
@@ -954,7 +956,7 @@ struct GratitudeScreen: View {
 
     private func save() {
         focused = false
-        for log in entries where Calendar.current.isDateInToday(log.day) { context.delete(log) }
+        for log in entries where Day.calendar.isDateInToday(log.day) { context.delete(log) }
         context.insert(MindLog(kind: .gratitude, note: things.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.joined(separator: "\n")))
         try? context.save()
         MindCache.refresh(in: context)

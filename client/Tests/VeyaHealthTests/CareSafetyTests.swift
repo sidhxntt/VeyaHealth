@@ -139,6 +139,11 @@ struct CareSafetyTests {
         #expect(CareSafety.trimProfile("Short.") == "Short.")
     }
 
+    @Test func everyPatternCompiles() {
+        // A pattern ICU rejects (it is stricter than Python's re) turns its whole screen off without an error.
+        #expect(CareSafety.patternsCompile)
+    }
+
     @Test func theDoctorLineIsAddedOnce() {
         let advice = "You could increase the dose to 10 mg."
         let once = CareSafety.withDoctorNote(advice)

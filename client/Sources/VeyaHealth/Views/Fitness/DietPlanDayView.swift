@@ -408,7 +408,7 @@ struct DietPlanDayView: View {
     private func openAt(_ meals: [PlannedMeal], state: DietDayState, live: Set<String>) {
         guard !opened else { return }
         opened = true
-        let now = Calendar.current.dateComponents([.hour, .minute], from: .now)
+        let now = Day.calendar.dateComponents([.hour, .minute], from: .now)
         let minute = (now.hour ?? 0) * 60 + (now.minute ?? 0)
         let logged = { (item: PlannedItem) in state.logged[item.id].map(live.contains) ?? false }
         step = meals.firstIndex { meal in meal.minute + 90 > minute && !meal.items.allSatisfy(logged) }

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The four things the Health Profile links. Medicines (dose logs) and goals are
-/// deliberately left out. See DESIGN.md › Overall Health Profile.
+/// The four things the Health Profile links. Goals are left out; the dose log is read
+/// only to judge a repeated test (`ProfileReconcile.swift`). See DESIGN.md › Overall Health Profile.
 enum HealthSource: String, CaseIterable, Identifiable, Hashable, Sendable {
     case metrics, labs, prescriptions, symptoms
 
@@ -65,6 +65,12 @@ struct CrossInsight: Identifiable, Hashable {
     /// Joins the records to Edit profile (a condition, allergy, family history,
     /// sleep times, work, smoking, injuries): shown with "You" beside the sources.
     var fromProfile = false
+    /// Made by reading findings against each other (`ProfileReconcile.swift`): two records that
+    /// disagree, a result nothing else mentions, notes nothing explains. These lead the list and
+    /// what Care+ is given, so the cards and Care+ say the same thing.
+    var reconciled = false
+    /// Can't be outvoted: while one stands, the score is held (`ScoreGuard`).
+    var serious = false
 
     /// The score points this adds or takes away.
     var points: Double {
@@ -194,6 +200,8 @@ struct CrossProfile {
     let score: Int
     /// 0...1 per source: 0.7 plus what its links add or take away.
     let standing: [HealthSource: Double]
+    /// Why the score is lower than its links add up to, when a finding is holding it (`ScoreGuard`).
+    var held: String? = nil
 
     /// When some links help and others need watching, the score nets them out and can read as
     /// "fine" over a real concern. This says so; nil when the links agree.
@@ -237,6 +245,8 @@ struct CrossProfile {
         found += profileLinks(UserProfile.current, labs: labs, prescriptions: prescriptions, notes: notes, now: now)
         found += mindLinks(MindSummary(entries: MindCache.entries.filter { $0.day <= now }), person: UserProfile.current, labs: labs, prescriptions: prescriptions, notes: notes, now: now)
         if MetricsData.shared.source == .none { found.removeAll(where: \.usesSampleData) }
+        // Findings read against each other (ProfileReconcile.swift, docs/profile-rules.md).
+        found += readTogether(found, labs: labs, prescriptions: prescriptions, notes: notes, groups: groups, now: now)
 
         // Link insights that share a record, test, category or metric.
         var linked = found
@@ -245,21 +255,31 @@ struct CrossProfile {
                 .filter { $0.id != found[index].id && !$0.entities.isDisjoint(with: found[index].entities) }
                 .map(\.id)
         }
-        // Strongest first; ones that change the score before neutral ones.
-        linked.sort { abs($0.points) == abs($1.points) ? $0.sources.count > $1.sources.count : abs($0.points) > abs($1.points) }
+        // An allergy to something prescribed is the one finding nothing can outvote (ScoreGuard).
+        for index in linked.indices where linked[index].id.hasPrefix("you-allergy-") { linked[index].serious = true }
+        // Serious first, then findings read against each other, then the strongest; ones that
+        // change the score before neutral ones.
+        linked.sort { a, b in
+            if a.serious != b.serious { return a.serious }
+            if a.reconciled != b.reconciled { return a.reconciled }
+            return abs(a.points) == abs(b.points) ? a.sources.count > b.sources.count : abs(a.points) > abs(b.points)
+        }
 
         // 72 with nothing either way; the curve keeps a pile of small findings
         // from running it to the floor or the ceiling.
         // Samples never move the score.
         let counted = MetricsData.shared.isReal ? linked : linked.filter { !$0.usesSampleData }
         let net = counted.reduce(0) { $0 + $1.points }
-        let score = Int(max(20, min(98, 72 + 26 * tanh(net / 30))).rounded())
+        let unheld = Int(max(20, min(98, 72 + 26 * tanh(net / 30))).rounded())
+        // Good things never cancel a finding that needs a look: the score is held while one stands.
+        let hold = ScoreGuard.hold(for: counted)
+        let score = min(unheld, hold?.cap ?? unheld)
         var standing: [HealthSource: Double] = [:]
         for source in HealthSource.allCases {
             let delta = counted.filter { $0.touches(source) }.reduce(0) { $0 + $1.points } / 80
             standing[source] = max(0.15, min(0.98, 0.72 + delta))
         }
-        return CrossProfile(insights: linked, score: score, standing: standing)
+        return CrossProfile(insights: linked, score: score, standing: standing, held: score < unheld ? hold?.text : nil)
     }
 
     // MARK: Mind
@@ -412,11 +432,11 @@ struct CrossProfile {
 
     // MARK: Helpers
 
-    private static let calendar = Calendar.current
+    static var calendar: Calendar { Day.calendar }
 
-    private static func day(_ date: Date) -> String { date.formatted(.dateTime.day().month(.abbreviated)) }
+    static func day(_ date: Date) -> String { date.formatted(.dateTime.day().month(.abbreviated)) }
 
-    private static func days(from start: Date, to end: Date) -> Int {
+    static func days(from start: Date, to end: Date) -> Int {
         calendar.dateComponents([.day], from: calendar.startOfDay(for: start), to: calendar.startOfDay(for: end)).day ?? 0
     }
 
@@ -425,12 +445,12 @@ struct CrossProfile {
     }
 
     /// The first item's name, or the document's title.
-    private static func name(of prescription: MedicalDocument) -> String {
+    static func name(of prescription: MedicalDocument) -> String {
         prescription.items.first?.name ?? prescription.displayTitle
     }
 
     /// Lab results for one test across reports, oldest first.
-    private static func series(_ labs: [MedicalDocument]) -> [String: [(date: Date, value: LabValue, document: MedicalDocument)]] {
+    static func series(_ labs: [MedicalDocument]) -> [String: [(date: Date, value: LabValue, document: MedicalDocument)]] {
         var result: [String: [(date: Date, value: LabValue, document: MedicalDocument)]] = [:]
         for report in labs {
             for value in report.results {
@@ -441,14 +461,14 @@ struct CrossProfile {
     }
 
     /// Whether moving from `first` to `last` heads into range, or stays in it.
-    private static func improved(_ first: LabValue, _ last: LabValue) -> Bool {
+    static func improved(_ first: LabValue, _ last: LabValue) -> Bool {
         if let high = last.high, first.value > high || last.value > high { return last.value < first.value }
         if let low = last.low, first.value < low || last.value < low { return last.value > first.value }
         return true
     }
 
     /// Average daily steps between two dates (sample data).
-    private static func averageSteps(from start: Date, to end: Date) -> Double {
+    static func averageSteps(from start: Date, to end: Date) -> Double {
         let count = max(days(from: start, to: end), 1)
         let values = (0..<count).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }.map { SampleDaily.values(for: $0).steps }
         return values.reduce(0, +) / Double(max(values.count, 1))
@@ -472,7 +492,7 @@ struct CrossProfile {
     }
 
     /// Symptom categories a lab test can show up in.
-    private static func symptomsFor(test key: String) -> Set<SymptomCategory> {
+    static func symptomsFor(test key: String) -> Set<SymptomCategory> {
         switch key {
         case "vitamin d", "vitamin b12", "haemoglobin", "hemoglobin", "tsh", "free t4", "hba1c", "fasting glucose": [.fatigue, .mood, .sleep]
         case "alt", "ast", "bilirubin": [.stomach, .fatigue]
@@ -493,7 +513,7 @@ struct CrossProfile {
 
     // MARK: Chart data
 
-    private static func dailySeries(_ metric: ProfileMetric, from start: Date, to end: Date, marked: Set<Date> = [], markedLabel: String? = nil, event: Date? = nil, eventLabel: String? = nil, averages: [ChartAverage] = []) -> ProfileSeries {
+    static func dailySeries(_ metric: ProfileMetric, from start: Date, to end: Date, marked: Set<Date> = [], markedLabel: String? = nil, event: Date? = nil, eventLabel: String? = nil, averages: [ChartAverage] = []) -> ProfileSeries {
         let first = calendar.startOfDay(for: start)
         let count = max(days(from: first, to: end), 0)
         let points = (0...count)
@@ -502,14 +522,14 @@ struct CrossProfile {
         return ProfileSeries(metric: metric, points: points, markedLabel: markedLabel, event: event, eventLabel: eventLabel, averages: averages)
     }
 
-    private static func average(_ metric: ProfileMetric, label: String, from start: Date, to end: Date) -> ChartAverage {
+    static func average(_ metric: ProfileMetric, label: String, from start: Date, to end: Date) -> ChartAverage {
         let first = calendar.startOfDay(for: start)
         let count = max(days(from: first, to: end), 1)
         let values = (0..<count).compactMap { calendar.date(byAdding: .day, value: $0, to: first) }.map { metric.value(on: $0) }
         return ChartAverage(label: label, value: mean(values), start: first, end: end)
     }
 
-    private static func timeline(_ notes: [SymptomNote], in areas: Set<SymptomCategory>, from start: Date, to end: Date, event: Date? = nil, eventLabel: String? = nil) -> NoteTimeline {
+    static func timeline(_ notes: [SymptomNote], in areas: Set<SymptomCategory>, from start: Date, to end: Date, event: Date? = nil, eventLabel: String? = nil) -> NoteTimeline {
         let marks = notes
             .filter { $0.createdAt >= start && $0.createdAt <= end && areas.contains($0.category) }
             .map { NoteMark(id: "\($0.createdAt.timeIntervalSince1970)-\($0.category.rawValue)", date: $0.createdAt, category: $0.category) }
@@ -532,28 +552,28 @@ struct CrossProfile {
     // MARK: Rules
 
     /// A short test name: "LDL", "HDL", "Total cholesterol", "HbA1c".
-    private static func short(_ value: LabValue) -> String {
+    static func short(_ value: LabValue) -> String {
         value.key == "total" ? "Total cholesterol" : value.test.replacingOccurrences(of: " cholesterol", with: "")
     }
 
     /// "118", "5.8".
-    private static func number(_ value: Double) -> String {
+    static func number(_ value: Double) -> String {
         value.rounded() == value ? value.formatted(.number.precision(.fractionLength(0))) : value.formatted(.number.precision(.fractionLength(1)))
     }
 
     /// "A", "A and B", "A, B and C".
-    private static func list(_ items: [String]) -> String {
+    static func list(_ items: [String]) -> String {
         guard let last = items.last else { return "" }
         return items.count == 1 ? last : items.dropLast().joined(separator: ", ") + " and " + last
     }
 
     /// A report's title without its tag: "HbA1c (Nov)" → "HbA1c".
-    private static func panel(_ report: MedicalDocument) -> String {
+    static func panel(_ report: MedicalDocument) -> String {
         report.displayTitle.components(separatedBy: " (").first ?? report.displayTitle
     }
 
     /// One test that moved between two reports, with a prescription for the same area in between.
-    private struct Change {
+    struct Change {
         let key: String
         let first: LabValue
         let last: LabValue
@@ -564,7 +584,7 @@ struct CrossProfile {
     }
 
     /// Changes grouped by prescription and latest report, so a panel reads as one finding.
-    private static func changes(labs: [MedicalDocument], prescriptions: [MedicalDocument]) -> [[Change]] {
+    static func changes(labs: [MedicalDocument], prescriptions: [MedicalDocument]) -> [[Change]] {
         var groups: [String: [Change]] = [:]
         for (key, points) in series(labs) where points.count >= 2 {
             guard let first = points.first, let last = points.last else { continue }
@@ -583,7 +603,7 @@ struct CrossProfile {
         change.report.results.firstIndex { $0.key == change.key } ?? 0
     }
 
-    private static func entities(of group: [Change]) -> Set<String> {
+    static func entities(of group: [Change]) -> Set<String> {
         var set = Set(group.map { "test:\($0.key)" })
         if let lead = group.first {
             set.formUnion(["doc:\(lead.prescription.fileID)", "doc:\(lead.report.fileID)", "area:\(lead.report.category.rawValue)"])
@@ -762,7 +782,7 @@ struct CrossProfile {
         return (recent, Array(with), all.filter { !with.contains($0) }, start, all.last ?? start)
     }
 
-    private static func mean(_ values: [Double]) -> Double {
+    static func mean(_ values: [Double]) -> Double {
         values.reduce(0, +) / Double(max(values.count, 1))
     }
 

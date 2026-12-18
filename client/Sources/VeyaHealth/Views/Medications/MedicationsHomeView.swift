@@ -75,7 +75,7 @@ struct MedicationsHomeView: View {
         }
         .skyBackground(.medicines)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
     }
 
     // MARK: List
@@ -90,9 +90,8 @@ struct MedicationsHomeView: View {
     /// Every dose due today, earliest first.
     private var slots: [DoseSlot] {
         active.flatMap { medication -> [DoseSlot] in
-            guard medication.isDue(on: Day.now) else { return [] }
             let color = tint(for: medication)
-            return medication.slots.map { DoseSlot(medication: medication, slot: $0, tint: color) }
+            return medication.dueSlots(on: Day.today).map { DoseSlot(medication: medication, slot: $0, tint: color) }
         }
         .sorted { $0.minute < $1.minute }
     }
@@ -181,7 +180,7 @@ struct MedicationsHomeView: View {
             .presentationCornerRadius(32)
         }
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
     }
 
     /// Today's doses by part of the day, then the as-needed medicines.
@@ -307,7 +306,7 @@ struct MedicationsHomeView: View {
         if let stopped = medication.archivedAt {
             return "Stopped \(stopped.formatted(.dateTime.day().month(.abbreviated))) · \(count)"
         }
-        let end = Day.local(Day.adding(medication.durationDays - 1, to: Day.key(for: medication.startDate)))
+        let end = Day.local(medication.courseLastDay ?? medication.startDate)
         return "Finished \(end.formatted(.dateTime.day().month(.abbreviated))) · \(count)"
     }
 
@@ -343,13 +342,17 @@ private struct DoseSlot: Identifiable {
     var minute: Int { slot.minute }
     var id: String { "\(ObjectIdentifier(medication).hashValue)-\(slot.id)" }
 
-    var log: DoseLog? { medication.log(for: slot, on: Day.now) }
+    var log: DoseLog? { medication.log(for: slot, on: Day.today) }
     var taken: Bool { log?.takenAt != nil }
     var skipped: Bool { log?.skipped == true }
-    var isPast: Bool {
-        let parts = Calendar.current.dateComponents([.hour, .minute], from: .now)
-        return (parts.hour ?? 0) * 60 + (parts.minute ?? 0) > minute
+    var isPast: Bool { minutesLate > 0 }
+    /// How long ago it was due; negative while it's still to come.
+    var minutesLate: Int {
+        let parts = VeyaHealth.Day.calendar.dateComponents([.hour, .minute], from: .now)
+        return (parts.hour ?? 0) * 60 + (parts.minute ?? 0) - minute
     }
+    /// "Due now" for the first hour, then "Late", as Today at a glance says it (a 9 AM dose read "Due now" at 11 PM).
+    var dueLabel: String { minutesLate > 60 ? "Late" : (isPast ? "Due now" : "Next dose") }
 }
 
 private enum DayPart: Int, CaseIterable, Identifiable {
@@ -390,7 +393,7 @@ private enum DoseLogging {
     /// (and come back if it's cleared).
     @MainActor
     static func mark(_ medication: Medication, slot: DoseSlotTime, taken: Bool, in context: ModelContext) {
-        let today = Day.now
+        let today = Day.today
         medication.mark(slot, on: today, taken: taken, toggle: true, in: context)
         try? context.save()
         MedicationReminders.doseLogged(medication, slot: slot, on: today)
@@ -398,8 +401,8 @@ private enum DoseLogging {
 
     @MainActor
     static func logNow(_ medication: Medication, in context: ModelContext) {
-        let parts = Calendar.current.dateComponents([.hour, .minute], from: .now)
-        let log = DoseLog(day: Day.now, minute: (parts.hour ?? 0) * 60 + (parts.minute ?? 0), takenAt: .now, skipped: false)
+        let parts = VeyaHealth.Day.calendar.dateComponents([.hour, .minute], from: .now)
+        let log = DoseLog(day: Day.today, minute: (parts.hour ?? 0) * 60 + (parts.minute ?? 0), takenAt: .now, skipped: false)
         log.medication = medication
         context.insert(log)
         try? context.save()
@@ -440,7 +443,7 @@ private struct TodayCard: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 if let next {
-                    Text(next.isPast ? "Due now" : "Next dose")
+                    Text(next.dueLabel)
                         .font(Typography.eyebrow)
                         .eyebrowStyle()
                         .foregroundStyle(next.isPast ? Theme.Metric.orange : (photoTheme?.tone ?? Sky.medicines.eyebrow))
@@ -544,8 +547,8 @@ private struct AsNeededRow: View {
     @State private var confirming = false
 
     var body: some View {
-        let count = medication.takenCount(on: Day.now)
-        let atLimit = medication.reachedMaximum(on: Day.now)
+        let count = medication.takenCount(on: Day.today)
+        let atLimit = medication.reachedMaximum(on: Day.today)
         let line = medication.maxPerDay > 0
             ? "\(medication.doseText) · \(count) of \(medication.maxPerDay) today" + (atLimit ? " · limit reached" : "")
             : (count == 0 ? "\(medication.doseText) · none today" : "\(medication.doseText) · \(count) today")
@@ -635,10 +638,10 @@ private struct MedicationCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 8)
             Spacer(minLength: 12)
-            if medication.schedule != .asNeeded, medication.isDue(on: Day.now) {
+            if medication.schedule != .asNeeded, medication.isDue(on: Day.today) {
                 HStack(spacing: 5) {
-                    ForEach(medication.slots, id: \.id) { slot in
-                        let log = medication.log(for: slot, on: Day.now)
+                    ForEach(medication.dueSlots(on: Day.today), id: \.id) { slot in
+                        let log = medication.log(for: slot, on: Day.today)
                         Image(systemName: log?.takenAt != nil ? "circle.fill" : (log?.skipped == true ? "xmark.circle" : "circle"))
                             .font(Typography.caption)
                     }
@@ -792,7 +795,7 @@ private struct DoseLogSheet: View {
                 .presentationCornerRadius(32)
         }
         .environment(\.openCare, OpenCare { topic in onAskCare(topic) })
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
     }
 
     private func section(_ title: String) -> some View {
@@ -856,7 +859,7 @@ private struct DoseLogSheet: View {
     @ViewBuilder
     private var todayCard: some View {
         if medication.schedule == .asNeeded {
-            let taken = medication.logs(on: Day.now).compactMap(\.takenAt)
+            let taken = medication.logs(on: Day.today).compactMap(\.takenAt)
             VStack(alignment: .leading, spacing: 12) {
                 if taken.isEmpty {
                     Text("None taken today.")
@@ -871,7 +874,7 @@ private struct DoseLogSheet: View {
                 }
                 if medication.isActive {
                     // At the daily limit it says so, and the button asks again in its words.
-                    let atLimit = medication.reachedMaximum(on: Day.now)
+                    let atLimit = medication.reachedMaximum(on: Day.today)
                     if atLimit {
                         Label("That's the most you set for a day (\(medication.maxPerDay)). Check with your doctor or pharmacist before taking more.",
                               systemImage: "exclamationmark.triangle.fill")
@@ -887,9 +890,9 @@ private struct DoseLogSheet: View {
             }
             .padding(16)
             .adaptiveGlass(radius: 22, shadow: false)
-        } else if medication.isDue(on: Day.now) {
+        } else if medication.isDue(on: Day.today) {
             VStack(spacing: 0) {
-                ForEach(Array(medication.slots.enumerated()), id: \.element.id) { index, slot in
+                ForEach(Array(medication.dueSlots(on: Day.today).enumerated()), id: \.element.id) { index, slot in
                     if index > 0 { Divider().overlay((photoTheme?.cream ?? Theme.ink).opacity(0.06)) }
                     doseRow(slot)
                 }
@@ -910,10 +913,10 @@ private struct DoseLogSheet: View {
     /// for taken). Tapping the current state again clears it.
     private func doseRow(_ slot: DoseSlotTime) -> some View {
         let minute = slot.minute
-        let log = medication.log(for: slot, on: Day.now)
+        let log = medication.log(for: slot, on: Day.today)
         let taken = log?.takenAt != nil
         let skipped = log?.skipped == true
-        let parts = Calendar.current.dateComponents([.hour, .minute], from: .now)
+        let parts = VeyaHealth.Day.calendar.dateComponents([.hour, .minute], from: .now)
         let late = !taken && !skipped && (parts.hour ?? 0) * 60 + (parts.minute ?? 0) > minute
         let status = taken
             ? "Taken at \(log?.takenAt?.formatted(date: .omitted, time: .shortened) ?? "")"
@@ -925,8 +928,11 @@ private struct DoseLogSheet: View {
                 .foregroundStyle(taken ? Theme.good : (skipped ? (photoTheme?.soft ?? Theme.subtle) : (late ? Theme.Metric.orange : (photoTheme?.cream ?? Theme.ink).opacity(0.35))))
                 .contentTransition(.symbolEffect(.replace))
             VStack(alignment: .leading, spacing: 2) {
+                // The time stays whole on its line ("11:00 P" / "M" beside the buttons, 18 Dec).
                 Text(MedicationText.time(minute))
                     .font(Typography.numeral(22))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                 Text(status)
                     .font(Typography.caption)
                     .foregroundStyle(late ? Theme.Metric.orange : (photoTheme?.soft ?? Theme.subtle))
@@ -961,9 +967,9 @@ private struct DoseLogSheet: View {
     // MARK: Details and reminders
 
     private var details: some View {
-        let calendar = Calendar.current
         let started = Day.local(medication.startDate)
-        let end = medication.durationDays > 0 ? calendar.date(byAdding: .day, value: medication.durationDays, to: started) : nil
+        // The day of the course's last dose.
+        let end = medication.courseLastDay.map { Day.local($0) }
         return VStack(spacing: 0) {
             fact("Form", medication.form.title)
             Divider().overlay((photoTheme?.cream ?? Theme.ink).opacity(0.06))
@@ -981,10 +987,18 @@ private struct DoseLogSheet: View {
             Divider().overlay((photoTheme?.cream ?? Theme.ink).opacity(0.06))
             fact("Started", started.formatted(date: .abbreviated, time: .omitted))
             Divider().overlay((photoTheme?.cream ?? Theme.ink).opacity(0.06))
-            fact("Until", end.map { "\($0.formatted(date: .abbreviated, time: .omitted)) (\(medication.durationDays) days)" } ?? "Ongoing")
+            fact("Until", end.map { $0.formatted(date: .abbreviated, time: .omitted) + courseDaysNote } ?? "Ongoing")
         }
         .padding(.horizontal, 16)
         .adaptiveGlass(radius: 22, shadow: false)
+    }
+
+    /// " (5 days)": its course. After a break, the days still to take (" (3 days left)"), not the span with the
+    /// break in it; nothing once none are left.
+    private var courseDaysNote: String {
+        guard !medication.pauses.isEmpty else { return " (\(medication.durationDays) days)" }
+        let left = medication.courseDaysLeft() ?? 0
+        return left == 0 ? "" : left == 1 ? " (1 day left)" : " (\(left) days left)"
     }
 
     private func fact(_ label: String, _ value: String) -> some View {
@@ -1079,7 +1093,8 @@ private struct DoseLogSheet: View {
         DoseLogging.logNow(medication, in: context)
     }
 
-    /// Taking it again: back with the medicines being taken, ongoing, with its reminders.
+    /// Taking it again: back with the medicines being taken, with its reminders; a course carries on with the
+    /// doses it had left (see `Medication.resume`).
     private func resume() async {
         medication.resume()
         try? context.save()
@@ -1104,12 +1119,13 @@ private struct WeekAdherence: View {
     }
 
     var body: some View {
-        let calendar = Calendar.current
+        let calendar = VeyaHealth.Day.calendar
         let today = calendar.startOfDay(for: VeyaHealth.Day.now)
         let days = (0..<7).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }.map { day -> Day in
-            guard medication.isDue(on: day) else { return Day(date: day, due: 0, taken: 0) }
-            let taken = medication.times.filter { medication.log(at: $0, on: day)?.takenAt != nil }.count
-            return Day(date: day, due: medication.times.count, taken: taken)
+            let key = VeyaHealth.Day.key(of: day, calendar: calendar)
+            let due = medication.dueTimes(on: key)
+            let taken = due.filter { medication.log(at: $0, on: key)?.takenAt != nil }.count
+            return Day(date: day, due: due.count, taken: taken)
         }
         let due = days.reduce(0) { $0 + $1.due }
         let taken = days.reduce(0) { $0 + $1.taken }

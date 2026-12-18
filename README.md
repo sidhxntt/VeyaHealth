@@ -139,6 +139,12 @@ Pick another simulator with `make run DEVICE="iPhone 17"`, or a specific phone w
 - [`DESIGN.md`](DESIGN.md): typography, colour, surfaces, components, motion, and each screen's design.
 - [`server/README.md`](server/README.md): the backend's services, privacy model, configuration, demo data, migrations and tests.
 - [`server/TODO.md`](server/TODO.md): what's left to build.
+- [`docs/profile-rules.md`](docs/profile-rules.md): every Health Profile rule, the score and how findings are read against each other.
+- [`docs/profile-questions.md`](docs/profile-questions.md): the 65 questions the Health Profile and Care+ are held to, with what's handled.
+- [`docs/care-plus.md`](docs/care-plus.md): what Care+ is given, what it must say, and what leaves the phone.
+- [`docs/disclaimers.md`](docs/disclaimers.md): every disclaimer and hard rule, word for word.
+- [`docs/medical-knowledge.md`](docs/medical-knowledge.md): every medical fact in the code, for a doctor's review.
+- [`docs/data-sources.md`](docs/data-sources.md): outside sources and their licences.
 
 ## Notes
 

@@ -5,11 +5,16 @@ import Vision
 import FoundationModels
 #endif
 
-/// Reads a document: the text on this iPhone (Vision), then, with Apple Intelligence, a title, category and summary
-/// and the values themselves (lab results or the medicine list), checked against the text (`ReadingCheck`) so a
-/// slip of the small model never reaches trends. When this iPhone can't find the values, Veya Health's servers
-/// read the pages (`SyncEngine.readOnServer`); a reading that takes longer than the wait is fetched later
-/// (`SyncEngine.collectReadings`) and filled in.
+/// Reads a document: the text on this iPhone (a PDF page's own text when it came from a PDF, Vision's OCR otherwise),
+/// cleaned of what a long report repeats on every page (`DocumentText`), then, with Apple Intelligence, a title,
+/// category and summary and the values themselves (lab results or the medicine list), checked against the text
+/// (`ReadingCheck`) so a slip of the small model never reaches trends.
+///
+/// Veya Health's servers read the pages (`SyncEngine.readOnServer`) when this iPhone can't find the values, when a
+/// report is longer than the on-device model reads at once (the server reads all of it, in parts), and for every
+/// prescription (often handwritten, which OCR misreads: the server looks at the pages themselves and marks what it
+/// couldn't read, for the person to check). Until then, or without the server, a long report is read here in parts.
+/// A reading that takes longer than the wait is fetched later (`SyncEngine.collectReadings`) and filled in.
 ///
 /// Nothing stays on "Reading…": a reading cut short (the app closed or crashed) starts again the next time the
 /// app or the document is opened (`resumeUnfinished`), and one that finds nothing says so, with a way to try again.
@@ -39,16 +44,21 @@ enum DocumentProcessor {
         document.isProcessing = true
         document.readFailure = ""
         if document.contentHash.isEmpty { document.contentHash = DocumentStore.hash(of: pages) }
+        let layers = DocumentStore.pageTexts(for: fileID, count: pages.count)
         try? context.save()
 
-        let text = await DocumentReader.recognizeText(in: pages)
+        let pageTexts = await DocumentReader.recognizeText(in: pages, layers: layers)
+        let cleaned = DocumentText.clean(pageTexts, prose: kind == .labReport)
+        let text = cleaned.filter { !$0.isEmpty }.joined(separator: "\n\n")
+        // The on-device model reads a few pages at once: a longer report isn't cut short, it's read in parts.
+        let whole = text.count <= DocumentReader.deviceLimit
         let digest = await DocumentReader.digest(of: text, kind: kind)
-        let values = digest == nil ? nil : await DocumentReader.values(in: text, kind: kind)
+        let values = digest == nil || !whole ? nil : await DocumentReader.values(in: text, kind: kind)
 
         // Deleted while it was being read: nothing to write to.
         guard let document = find(id, in: context) else { return }
         document.extractedText = text
-        if let day = ReportDate.find(in: text), let date = Calendar.current.date(from: day) {
+        if let day = ReportDate.find(in: text), let date = Day.calendar.date(from: day) {
             document.setDate(date, from: .read)
         }
         if let digest {
@@ -58,15 +68,13 @@ enum DocumentProcessor {
             document.issuer = digest.issuer
             document.isAISummary = true
         }
-        if let values, !document.valuesEdited {
-            if kind == .labReport, !values.results.isEmpty { document.results = values.results }
-            if kind == .prescription, !values.items.isEmpty { document.items = values.items }
-        }
+        if let values, !document.valuesEdited { use(values, on: document) }
 
         if digest?.isMedical == false {
             document.readFailure = notMedical
-        } else if !hasValues(document) {
-            // This iPhone didn't find the values: Veya Health's servers read the pages.
+        } else if !hasValues(document) || !whole || kind == .prescription {
+            // Veya Health's servers read the pages: this iPhone didn't find the values, the report is longer than
+            // the on-device model reads at once, or it's a prescription (read from its pictures there).
             let reading = await SyncEngine.shared.readOnServer(document)
             guard let document = find(id, in: context) else { return }
             switch reading {
@@ -74,13 +82,37 @@ enum DocumentProcessor {
                 apply(read, to: document, in: context)
             case .waiting:
                 document.awaitingServer = true
+                await readInParts(cleaned, whole: whole, digest: digest, into: document)
             case let .failed(message):
+                await readInParts(cleaned, whole: whole, digest: digest, into: document)
                 if !hasValues(document) && digest == nil { document.readFailure = message }
             case .off:
+                await readInParts(cleaned, whole: whole, digest: digest, into: document)
                 if text.isEmpty { document.readFailure = unreadable }
             }
         }
         finish(id, text: text, in: context)
+    }
+
+    /// Values read on this iPhone, unless they were corrected by hand.
+    private static func use(_ values: DocumentReader.Values, on document: MedicalDocument) {
+        guard !document.valuesEdited else { return }
+        if document.kind == .labReport, !values.results.isEmpty || !values.findings.isEmpty {
+            document.results = values.results
+            document.findings = values.findings
+        }
+        if document.kind == .prescription, !values.items.isEmpty { document.items = values.items }
+    }
+
+    /// A long lab report the server isn't reading (yet): read here, a few pages at a time, so there's something to
+    /// see now. The server's reading replaces it when it comes.
+    private static func readInParts(_ pages: [String], whole: Bool, digest: DocumentReader.Digest?,
+                                    into document: MedicalDocument) async {
+        guard document.kind == .labReport, !whole, digest != nil, !hasValues(document) else { return }
+        let id = document.syncID
+        let values = await DocumentReader.values(inParts: pages, kind: .labReport)
+        guard let values, let context = document.modelContext, let document = find(id, in: context) else { return }
+        use(values, on: document)
     }
 
     /// What's left once a reading is over: a rough title, the copy check, and saving.
@@ -120,14 +152,19 @@ enum DocumentProcessor {
         }
         if !document.valuesEdited {
             let results = serverResults(read)
+            let findings = serverFindings(read)
             let items = serverItems(read)
-            if !results.isEmpty { document.results = results }
+            if !results.isEmpty || !findings.isEmpty {
+                document.results = results
+                document.findings = findings
+            }
             if !items.isEmpty { document.items = items }
         }
         if let raw = read["date"] as? String, let day = serverDay(raw) { document.setDate(day, from: .read) }
         if let issuer = read["issuer"] as? String, document.issuer.isEmpty { document.issuer = issuer }
         document.readingNote = (read["notes"] as? [String] ?? []).joined(separator: "\n")
-        if !document.isAISummary { document.isAISummary = (read["method"] as? String) == "model" }
+        // Read by the model, from the text ("model") or from the pages' pictures ("vision").
+        if !document.isAISummary { document.isAISummary = ["model", "vision"].contains(read["method"] as? String ?? "") }
         // The server saw the same file before: that document's id on this iPhone.
         if let earlier = read["duplicate_of"] as? String, document.duplicateOf.isEmpty, let context,
            let original = ((try? context.fetch(FetchDescriptor<MedicalDocument>())) ?? []).first(where: {
@@ -147,12 +184,21 @@ enum DocumentProcessor {
         }
     }
 
+    static func serverFindings(_ read: JSON) -> [LabFinding] {
+        (read["findings"] as? [JSON] ?? []).compactMap { row in
+            guard let test = row["test"] as? String, let result = row["result"] as? String else { return nil }
+            return LabFinding(test: test, result: result, expected: row["expected"] as? String)
+        }
+    }
+
     static func serverItems(_ read: JSON) -> [PrescribedItem] {
         (read["items"] as? [JSON] ?? []).compactMap { row in
             guard let name = row["name"] as? String else { return nil }
             let fullName = [name, row["strength"] as? String].compactMap { $0 }.joined(separator: " ")
             let dose = [row["dose"], row["frequency"], row["instructions"]].compactMap { $0 as? String }.joined(separator: ", ")
-            return PrescribedItem(name: fullName, dose: dose, days: (row["duration_days"] as? NSNumber)?.intValue)
+            let unsure = row["unsure"] as? Bool ?? false
+            return PrescribedItem(name: fullName, dose: dose, days: (row["duration_days"] as? NSNumber)?.intValue,
+                                  unsure: unsure, unclear: unsure ? row["unclear"] as? String ?? "" : "")
         }
     }
 
@@ -164,7 +210,7 @@ enum DocumentProcessor {
     }
 
     static func hasValues(_ document: MedicalDocument) -> Bool {
-        document.kind == .labReport ? !document.results.isEmpty : !document.items.isEmpty
+        document.kind == .labReport ? !document.results.isEmpty || !document.findings.isEmpty : !document.items.isEmpty
     }
 
     /// Flags a document that repeats an earlier one, so it isn't counted twice.
@@ -199,21 +245,56 @@ enum DocumentReader {
     /// Lab results or the medicine list read on this iPhone, already checked against the text.
     struct Values: Sendable {
         var results: [LabValue] = []
+        var findings: [LabFinding] = []
         var items: [PrescribedItem] = []
     }
 
-    /// On-device OCR across every page.
-    static func recognizeText(in pages: [Data]) async -> String {
-        var parts: [String] = []
-        for page in pages {
+    /// The most text the on-device model is given at once (its context is small): a few pages of a report.
+    static let deviceLimit = 6000
+
+    /// Each page's text: the PDF's own (`layers`, exact) when the page came from a PDF that had it, otherwise
+    /// on-device OCR of its picture.
+    static func recognizeText(in pages: [Data], layers: [String?] = []) async -> [String] {
+        var texts: [String] = []
+        for (index, page) in pages.enumerated() {
+            if index < layers.count, let layer = layers[index],
+               layer.trimmingCharacters(in: .whitespacesAndNewlines).count >= DocumentStore.textLayerMinimum {
+                texts.append(layer)
+                continue
+            }
             var request = RecognizeTextRequest()
             request.recognitionLevel = .accurate
             request.usesLanguageCorrection = true
-            guard let observations = try? await request.perform(on: page) else { continue }
-            let lines = observations.compactMap { $0.topCandidates(1).first?.string }
-            if !lines.isEmpty { parts.append(lines.joined(separator: "\n")) }
+            guard let observations = try? await request.perform(on: page) else {
+                texts.append("")
+                continue
+            }
+            texts.append(observations.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n"))
         }
-        return parts.joined(separator: "\n\n")
+        return texts
+    }
+
+    /// A long report read on this iPhone a few pages at a time, the parts merged: each test once (the same test in
+    /// another unit is its own result, as Neutrophils in % and as a count).
+    static func values(inParts pages: [String], kind: DocumentKind) async -> Values? {
+        var merged = Values()
+        var read = false
+        for part in DocumentText.parts(pages, limit: deviceLimit) {
+            guard let values = await values(in: part, kind: kind) else { continue }
+            read = true
+            for result in values.results where !merged.results.contains(where: {
+                $0.key == result.key && $0.unit.lowercased() == result.unit.lowercased()
+            }) {
+                merged.results.append(result)
+            }
+            for finding in values.findings where !merged.findings.contains(where: {
+                ReadingCheck.normalized($0.test) == ReadingCheck.normalized(finding.test)
+            }) {
+                merged.findings.append(finding)
+            }
+            merged.items += values.items
+        }
+        return read ? merged : nil
     }
 
     /// Title, category, plain-language summary and who issued it, from Apple's on-device model.
@@ -233,7 +314,7 @@ enum DocumentReader {
                     """)
                 let categories = DocumentCategory.options(for: kind).map(\.title).joined(separator: ", ")
                 let response = try await session.respond(
-                    to: "Document type: \(kind.singular)\nCategories: \(categories)\n\nText:\n\(String(text.prefix(6000)))",
+                    to: "Document type: \(kind.singular)\nCategories: \(categories)\n\nText:\n\(String(text.prefix(deviceLimit)))",
                     generating: DocumentDigestOutput.self
                 )
                 let output = response.content
@@ -264,12 +345,15 @@ enum DocumentReader {
                 You copy values out of the text of a medical document. Copy only what is written, exactly: \
                 never guess, round or convert a number. Leave out anything you can't read clearly.
                 """)
-            let page = String(text.prefix(6000))
+            let page = String(text.prefix(deviceLimit))
             do {
                 if kind == .labReport {
                     let output = try await session.respond(to: "Lab report text:\n\(page)", generating: LabValuesOutput.self).content
                     let rows = output.results.map { LabValue(test: $0.test, value: $0.value, unit: $0.unit, low: $0.low, high: $0.high) }
-                    return Values(results: ReadingCheck.results(rows, in: text))
+                    let words = output.findings.map {
+                        LabFinding(test: $0.test, result: $0.result, expected: $0.expected.isEmpty ? nil : $0.expected)
+                    }
+                    return Values(results: ReadingCheck.results(rows, in: text), findings: ReadingCheck.findings(words, in: text))
                 }
                 let output = try await session.respond(to: "Prescription text:\n\(page)", generating: MedicineListOutput.self).content
                 let rows = output.items.map { row in
@@ -305,8 +389,21 @@ struct DocumentDigestOutput {
 @available(iOS 26.0, *)
 @Generable
 struct LabValuesOutput {
-    @Guide(description: "Every test result written in the text, one per test, in the order they appear")
+    @Guide(description: "Every test result written as a plain number in the text, one per test, in the order they appear")
     var results: [LabValueRow]
+    @Guide(description: "Every test result written as a word or sign, not a number (Negative, Non reactive, Absent, Pale yellow)")
+    var findings: [LabFindingRow]
+}
+
+@available(iOS 26.0, *)
+@Generable
+struct LabFindingRow {
+    @Guide(description: "The test's name exactly as written")
+    var test: String
+    @Guide(description: "The result exactly as written")
+    var result: String
+    @Guide(description: "The expected or normal result as written beside it; empty if there's none")
+    var expected: String
 }
 
 @available(iOS 26.0, *)

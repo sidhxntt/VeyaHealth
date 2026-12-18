@@ -21,7 +21,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from arq import cron
+from arq import cron, func
 from arq.connections import RedisSettings
 from arq.worker import Worker
 from sqlalchemy import delete, or_
@@ -30,8 +30,8 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.models import AiUsage, IdempotencyKey, RefreshToken
 from app.observability import logs, metrics, sentry
-from app.services import jobs, push, sync
-from app.services.documents.pipeline import process_document, sweep_stuck
+from app.services import jobs, magazine, push, sync
+from app.services.documents.pipeline import process_document, reread_quiet, sweep_stuck
 from app.services.usage import today
 
 log = logging.getLogger(__name__)
@@ -92,10 +92,19 @@ async def process_document_job(ctx: dict, document_id: str) -> str:
 
 
 @_observed
+async def magazine_job(ctx: dict) -> str:
+    """Writes this week's health magazine from the web if it isn't written yet (checked every hour, so a failed
+    write is tried again; see magazine.write_issue for the weekly cap)."""
+    return await magazine.write_issue()
+
+
+@_observed
 async def sweep_documents_job(ctx: dict) -> dict:
     """Every 5 minutes: documents stuck "processing" for over 10 minutes (the worker was down, restarted mid-reading,
-    or Redis was down when they were uploaded) are queued again, and given up on after a few tries."""
-    return await sweep_stuck()
+    or Redis was down when they were uploaded) are queued again, and given up on after a few tries. And documents
+    read without all their pages, whose later pages have stopped coming, are read again (`reread_quiet`)."""
+    swept = await sweep_stuck()
+    return {**swept, "reread": await reread_quiet()}
 
 
 @_observed
@@ -211,12 +220,22 @@ async def shutdown(ctx: dict) -> None:
 
 class WorkerSettings:
     # process_document_job is also here for documents queued on the default queue before it had its own.
-    functions = [send_push_job, cleanup_job, sweep_documents_job, process_document_job]
+    functions = [
+        send_push_job,
+        cleanup_job,
+        sweep_documents_job,
+        process_document_job,
+        # Searching the web and writing an issue takes a few minutes, longer than other jobs may.
+        func(magazine_job, timeout=600, max_tries=1),
+    ]
     # 03:30 India time is 22:00 UTC, when hardly anyone is using the app.
     cron_jobs = [
         cron(cleanup_job, hour={22}, minute={0}, run_at_startup=False),
         # Documents stuck "processing": checked every 5 minutes, and once at startup (after a restart).
         cron(sweep_documents_job, minute=set(range(0, 60, 5)), run_at_startup=True),
+        # The health magazine: checked every hour (:30 India time) and at startup. A week's issue is written in its
+        # first run (Monday 00:30 India time); the other runs only look and find it there.
+        cron(magazine_job, minute={0}, run_at_startup=True, timeout=600),
     ]
     on_startup = startup
     on_shutdown = shutdown

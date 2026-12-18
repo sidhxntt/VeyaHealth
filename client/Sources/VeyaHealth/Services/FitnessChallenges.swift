@@ -44,7 +44,7 @@ enum FitnessChallenges {
             let last = min(today, challenge.endDate)
             while day <= last {
                 if challenge.log(on: day) == nil,
-                   let kept = verdict(rule, foods: foods.filter { Day.key(for: $0.day) == day }, isToday: day == today) {
+                   let kept = verdict(rule, foods: foods.filter { Day.key(of: $0.day) == day }, isToday: day == today) {
                     challenge.record(kept: kept, on: day, in: context)
                     changed = true
                 }

@@ -27,7 +27,7 @@ struct WomensHealthView: View {
     private let profileWatch = ProfileWatch()
 
     @State private var logging: Date?
-    @State private var month = Calendar.current.dateInterval(of: .month, for: .now)?.start ?? .now
+    @State private var month = Day.calendar.dateInterval(of: .month, for: .now)?.start ?? .now
     @State private var opened: CrossInsight?
     @State private var appeared = false
     @State private var moodAnswers: [Int] = [-1, -1]
@@ -129,7 +129,7 @@ struct WomensHealthView: View {
         }
         .skyBackground(.labs)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .sheet(item: Binding(get: { logging.map { LogDay(day: $0) } }, set: { logging = $0?.day })) { item in
             CycleLogSheet(day: item.day, stage: person.stage)
                 .presentationDetents([.large])
@@ -259,7 +259,7 @@ struct WomensHealthView: View {
                     .font(Typography.button)
                     .foregroundStyle(cycle.lateBy > 0 ? Theme.Metric.orange : (photoTheme?.cream ?? Theme.ink))
             }
-            if trying, let fertile = cycle.fertile, fertile.upperBound >= Calendar.current.startOfDay(for: .now) {
+            if trying, let fertile = cycle.fertile, fertile.upperBound >= Day.calendar.startOfDay(for: .now) {
                 Label("Fertile window \(fertile.lowerBound.formatted(.dateTime.day().month(.abbreviated))) – \(fertile.upperBound.formatted(.dateTime.day().month(.abbreviated)))", systemImage: "sparkle")
                     .font(Typography.caption)
                     .foregroundStyle(CyclePhase.ovulation.color)
@@ -283,7 +283,7 @@ struct WomensHealthView: View {
     }
 
     private func nextLine(_ date: Date, outlook: CycleOutlook = .standard) -> String {
-        let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: .now), to: date).day ?? 0
+        let days = Day.calendar.dateComponents([.day], from: Day.calendar.startOfDay(for: .now), to: date).day ?? 0
         let word = outlook.bleedWord
         // A rough guess says so: "around" and "about".
         if outlook.approximate {
@@ -335,7 +335,7 @@ struct WomensHealthView: View {
             } else if let due = details.dueDate, PregnancyGuide.isPastDue(due: due) {
                 pastDueAsk(due)
             } else {
-                dateAsk(title: "When's your baby due?", symbol: "calendar.badge.clock", range: Date.now...(Calendar.current.date(byAdding: .day, value: 290, to: .now) ?? .now)) { date in
+                dateAsk(title: "When's your baby due?", symbol: "calendar.badge.clock", range: Date.now...(Day.calendar.date(byAdding: .day, value: 290, to: .now) ?? .now)) { date in
                     update { $0.dueDate = date }
                 }
             }
@@ -348,7 +348,7 @@ struct WomensHealthView: View {
     private var postpartumHero: some View {
         VStack(spacing: 14) {
             if let born = details.babyBorn {
-                let weeks = (Calendar.current.dateComponents([.day], from: born, to: .now).day ?? 0) / 7
+                let weeks = (Day.calendar.dateComponents([.day], from: born, to: .now).day ?? 0) / 7
                 ZStack {
                     Circle().stroke(rose.opacity(0.15), lineWidth: 16)
                     Circle()
@@ -370,7 +370,7 @@ struct WomensHealthView: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                dateAsk(title: "When was your baby born?", symbol: "calendar", range: (Calendar.current.date(byAdding: .year, value: -2, to: .now) ?? .now)...Date.now) { date in
+                dateAsk(title: "When was your baby born?", symbol: "calendar", range: (Day.calendar.date(byAdding: .year, value: -2, to: .now) ?? .now)...Date.now) { date in
                     update { $0.babyBorn = date }
                 }
             }
@@ -382,7 +382,7 @@ struct WomensHealthView: View {
 
     private var menopauseHero: some View {
         let lastPeriod = entries.last { $0.flow.isPeriod }.map { Day.local($0.day) }
-        let months = lastPeriod.map { Calendar.current.dateComponents([.month], from: $0, to: .now).month ?? 0 }
+        let months = lastPeriod.map { Day.calendar.dateComponents([.month], from: $0, to: .now).month ?? 0 }
         return VStack(spacing: 10) {
             Image(systemName: "leaf.fill")
                 .font(.system(size: 34))
@@ -409,8 +409,8 @@ struct WomensHealthView: View {
     // MARK: Log
 
     private func logButton(stage: LifeStage, days: [CycleDay]) -> some View {
-        let today = days.first { Calendar.current.isDateInToday($0.day) }
-        return Button { logging = Calendar.current.startOfDay(for: .now) } label: {
+        let today = days.first { Day.calendar.isDateInToday($0.day) }
+        return Button { logging = Day.calendar.startOfDay(for: .now) } label: {
             HStack(spacing: 14) {
                 Image(systemName: today == nil ? "plus" : "checkmark")
                     .font(Typography.subtext)
@@ -451,7 +451,7 @@ struct WomensHealthView: View {
     // MARK: Calendar
 
     private func calendar(cycle: CycleSummary, days: [CycleDay], trying: Bool) -> some View {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let logged = Dictionary(days.map { (calendar.startOfDay(for: $0.day), $0) }, uniquingKeysWith: { $1 })
         let predicted = cycle.predictedPeriodDays()
         // No fertile window under hormonal contraception, PCOS or perimenopause (it's nil then).
@@ -533,7 +533,7 @@ struct WomensHealthView: View {
     }
 
     private func shiftMonth(_ by: Int) {
-        month = Calendar.current.date(byAdding: .month, value: by, to: month) ?? month
+        month = Day.calendar.date(byAdding: .month, value: by, to: month) ?? month
     }
 
     private func cycleStats(_ cycle: CycleSummary) -> some View {
@@ -692,7 +692,7 @@ struct WomensHealthView: View {
         }
         if !has {
             Button(action: onOpenMedicines) {
-                note(symbol: "pills.fill", tint: Theme.Card.medicines, title: "Add your prenatal vitamin", text: "Folic acid (and iron if your doctor advises) every day. Add it to Medicines for a daily reminder.")
+                note(symbol: "pills.fill", tint: Theme.Card.medicines, title: "Ask about folic acid", text: "Ask your doctor about folic acid and iron in pregnancy. If they prescribe them, add them to Medicines for a daily reminder.")
             }
             .buttonStyle(CardButtonStyle())
             .padding(.top, 14)
@@ -742,7 +742,7 @@ struct WomensHealthView: View {
 
     @ViewBuilder
     private func menopauseSections(days: [CycleDay]) -> some View {
-        let since = Calendar.current.date(byAdding: .day, value: -30, to: .now) ?? .now
+        let since = Day.calendar.date(byAdding: .day, value: -30, to: .now) ?? .now
         let recent = days.filter { $0.day >= since }
         let counts = [BodySymptom.hotFlush, .nightSweats, .poorSleep, .moodSwings].map { symptom in (symptom, recent.filter { $0.symptoms.contains(symptom) }.count) }
         section("Last 30 days", symbol: "chart.bar.fill") {
@@ -768,7 +768,7 @@ struct WomensHealthView: View {
                 }
             }
         }
-        note(symbol: "figure.strengthtraining.traditional", tint: Color(hex: 0x6FB98F), title: "Look after your bones", text: "Calcium and vitamin D every day, and strength training twice a week keep bones strong after menopause.")
+        note(symbol: "figure.strengthtraining.traditional", tint: Color(hex: 0x6FB98F), title: "Look after your bones", text: "Calcium-rich food every day and strength training twice a week help keep bones strong after menopause. Your doctor can check your vitamin D.")
             .padding(.top, 14)
         note(symbol: "wind", tint: Theme.Card.metrics, title: "For hot flushes", text: "Layers, a cool bedroom, less caffeine and alcohol, and slow breathing when one starts. If they disrupt your life, your doctor has options.")
             .padding(.top, 10)

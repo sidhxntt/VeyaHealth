@@ -15,12 +15,19 @@ struct WorkoutSessionView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @Query(sort: \WorkoutPlan.createdAt, order: .reverse) private var plans: [WorkoutPlan]
-    /// The exercise whose demo card is open.
+    /// The exercise whose drawer is open (every row has an arrow that opens it).
     @State private var demoFor: DemoPick?
+    /// Finishing with only some exercises ticked asks once more first: it used to save a full workout from one tap
+    /// with 2 of 7 ticked (18 Dec). Nothing ticked is left alone: that's someone who doesn't tick as they go.
+    @State private var confirmingEarly = false
 
     private struct DemoPick: Identifiable {
         let name: String
-        let demo: ExerciseDemos.Demo
+        /// This week's sets, reps or time, as on the row.
+        let detail: String
+        let note: String?
+        /// Its demo, if one is in the app.
+        let demo: ExerciseDemos.Demo?
         var id: String { name }
     }
 
@@ -42,11 +49,12 @@ struct WorkoutSessionView: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .sheet(item: $demoFor) { pick in
-            ExerciseDemoSheet(name: pick.name, demo: pick.demo)
+            ExerciseDemoSheet(name: pick.name, detail: pick.detail, note: pick.note, demo: pick.demo)
                 .environment(\.photoTheme, photoTheme)   // a sheet doesn't inherit it
         }
+        .adoptsGymSet()
         .enableInjection()
     }
 
@@ -55,7 +63,7 @@ struct WorkoutSessionView: View {
     @ViewBuilder
     private func menTip(_ session: PlanSession) -> some View {
         let person = UserProfile.current
-        if person.mensHealthEnabled, Calendar.current.isDateInToday(date) {
+        if person.mensHealthEnabled, Day.calendar.isDateInToday(date) {
             let latest = MensCache.summary.latest
             let high = latest.map { $0.systolic >= 140 || $0.diastolic >= 90 } ?? false
             let tip: String = {
@@ -95,7 +103,7 @@ struct WorkoutSessionView: View {
     private func cycleTip(_ session: PlanSession) -> some View {
         let person = UserProfile.current
         let cycle = CycleCache.summary
-        if person.womensHealthEnabled, person.stage?.tracksCycle ?? true, Calendar.current.isDateInToday(date),
+        if person.womensHealthEnabled, person.stage?.tracksCycle ?? true, Day.calendar.isDateInToday(date),
            let phase = cycle.phase, let day = cycle.cycleDay {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "circle.dashed")
@@ -127,7 +135,7 @@ struct WorkoutSessionView: View {
 
     private func content(_ plan: WorkoutPlan, _ session: PlanSession) -> some View {
         let tint = tint(for: plan)
-        let log = plan.log(for: session, on: date)
+        let log = plan.log(for: session, on: Day.key(of: date))
         let ticked = Set(log?.ticked ?? [])
         let total = session.all.count
         let done = log?.done == true
@@ -149,7 +157,7 @@ struct WorkoutSessionView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Eyebrow("\(Calendar.current.isDateInToday(date) ? "Today" : date.formatted(.dateTime.weekday(.wide))) · Week \(plan.week) of 4", color: (photoTheme?.tone ?? Sky.workouts.eyebrow))
+                    Eyebrow("\(Day.calendar.isDateInToday(date) ? "Today" : date.formatted(.dateTime.weekday(.wide))) · Week \(plan.week) of 4", color: (photoTheme?.tone ?? Sky.workouts.eyebrow))
                     Text(session.title)
                         .font(Typography.heading)
                         .lineLimit(1)
@@ -202,19 +210,27 @@ struct WorkoutSessionView: View {
         .skyBackground(.workouts)
         .safeAreaInset(edge: .bottom) {
             AsyncButton(
-                label: done ? "Mark as not done" : (ticked.count >= total ? "Workout done" : "Finish workout"),
+                label: done ? "Mark as not done" : (ticked.count >= total ? "Workout done" : (confirmingEarly ? "Finish with \(ticked.count) of \(total)?" : "Finish workout")),
                 symbol: done ? "arrow.uturn.backward" : "checkmark",
-                tone: done ? .white.opacity(0.8) : tint.base,
+                // Plain white, so AsyncButton gives it the photograph's deep words (0.8 white slipped past that rule
+                // and read as cream on white, 18 Dec).
+                tone: done ? .white : tint.base,
                 ink: done ? (photoTheme?.cream ?? Theme.ink) : .white,
                 instant: true,
                 showsLine: false
             ) {
-                finish(plan, session, done: !done)
+                if !done, !ticked.isEmpty, ticked.count < total, !confirmingEarly {
+                    withAnimation(.snappy) { confirmingEarly = true }
+                } else {
+                    confirmingEarly = false
+                    finish(plan, session, done: !done)
+                }
             }
             .frame(maxWidth: .infinity)
             .padding(.horizontal, ScreenLayout.margin)
             .padding(.bottom, 8)
             .sensoryFeedback(.success, trigger: done)
+            .onChange(of: ticked.count) { confirmingEarly = false }
         }
     }
 
@@ -269,18 +285,20 @@ struct WorkoutSessionView: View {
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(isOn ? .isSelected : [])
                         .sensoryFeedback(.selection, trigger: isOn)
-                        if let demo = ExerciseDemos.demo(for: exercise.name) {
-                            Button { demoFor = DemoPick(name: exercise.name, demo: demo) } label: {
-                                Image(systemName: "play.circle")
-                                    .font(Typography.cardTitle)
-                                    .foregroundStyle((photoTheme?.cream ?? Theme.ink).opacity(0.7))
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .padding(.top, 2)
-                            .accessibilityLabel("How to do \(exercise.name)")
+                        // A small arrow on every row: the exercise's drawer, up from the bottom.
+                        Button {
+                            demoFor = DemoPick(name: exercise.name, detail: exercise.prescription(week: plan.week),
+                                               note: exercise.note, demo: ExerciseDemos.demo(for: exercise.name))
+                        } label: {
+                            Image(systemName: "chevron.right")
+                                .font(Typography.caption)
+                                .foregroundStyle((photoTheme?.cream ?? Theme.ink).opacity(0.55))
+                                .frame(width: 44, height: 44, alignment: .trailing)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .padding(.top, 2)
+                        .accessibilityLabel("Show \(exercise.name)")
                     }
                 }
             }
@@ -292,8 +310,8 @@ struct WorkoutSessionView: View {
     // MARK: Logging
 
     private func logEntry(_ plan: WorkoutPlan, _ session: PlanSession) -> WorkoutLog {
-        if let log = plan.log(for: session, on: date) { return log }
-        let log = WorkoutLog(day: date, sessionID: session.id)
+        if let log = plan.log(for: session, on: Day.key(of: date)) { return log }
+        let log = WorkoutLog(day: Day.key(of: date), sessionID: session.id)
         log.plan = plan
         context.insert(log)
         return log

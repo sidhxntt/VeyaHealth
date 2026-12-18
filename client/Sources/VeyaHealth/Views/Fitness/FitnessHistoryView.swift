@@ -73,7 +73,7 @@ struct FitnessHistoryView: View {
         }
         .skyBackground(.workouts)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .enableInjection()
     }
 
@@ -84,7 +84,7 @@ struct FitnessHistoryView: View {
         let targets = FitnessTargets.today
         let days = book.days(endingToday: range)
         let stats = book.stats(days)
-        let domain = (days.first?.day ?? .now)...(days.last.map { Calendar.current.date(byAdding: .day, value: 1, to: $0.day) ?? $0.day } ?? .now)
+        let domain = (days.first?.day ?? .now)...(days.last.map { Day.calendar.date(byAdding: .day, value: 1, to: $0.day) ?? $0.day } ?? .now)
         SplitHeading("Overview\nThe last \(Self.ranges.first { $0.days == range }?.long ?? "month")")
             .padding(.top, 6)
 
@@ -132,7 +132,8 @@ struct FitnessHistoryView: View {
 
         chartCard("Protein a day", line: stats.loggedDays > 0 ? "\(FoodText.grams(stats.food.protein)) g on average, aim \(targets.protein) g" : "Log food to see your protein") {
             Chart {
-                ForEach(days.filter(\.logged)) { d in
+                // Not today while it's still being eaten: a part-day drew the line down to nearly nothing (18 Dec).
+                ForEach(days.filter { $0.logged && !Day.calendar.isDateInToday($0.day) }) { d in
                     LineMark(x: .value("Day", d.day, unit: .day), y: .value("g", d.food.protein))
                         .foregroundStyle(FitnessStyle.protein)
                         .interpolationMethod(.catmullRom)
@@ -160,14 +161,16 @@ struct FitnessHistoryView: View {
         chartCard("Training", line: "\(stats.sessions) session\(stats.sessions == 1 ? "" : "s") done, by week") {
             Chart {
                 ForEach(weekStarts, id: \.self) { start in
-                    BarMark(x: .value("Week", start, unit: .weekOfYear), y: .value("Sessions", book.sessions(inWeek: start)))
+                    // Weeks start on Monday here, as everywhere in My Fitness and in History's reports, whatever the
+                    // phone's week is (the bars and their dates sat on Sundays, 18 Dec).
+                    BarMark(x: .value("Week", start, unit: .weekOfYear, calendar: book.calendar), y: .value("Sessions", book.sessions(inWeek: start)))
                         .foregroundStyle(photoTheme == nil ? FitnessStyle.accent : FitnessStyle.light)
                         .cornerRadius(4)
                 }
             }
             .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) }
             .chartXAxis {
-                AxisMarks(values: .stride(by: .weekOfYear, count: range <= 30 ? 1 : range <= 90 ? 3 : 6)) { _ in
+                AxisMarks(values: .stride(by: .weekOfYear, count: range <= 30 ? 1 : range <= 90 ? 3 : 6, calendar: book.calendar)) { _ in
                     AxisValueLabel(format: .dateTime.day().month(.abbreviated)).font(Typography.caption)
                 }
             }
@@ -201,7 +204,7 @@ struct FitnessHistoryView: View {
         }
 
         if book.watch, let steps = stats.steps {
-            chartCard("Steps a day", line: "\(Int(steps).formatted()) on average") {
+            chartCard("Steps a day", line: "\(Int(steps).formatted()) on average" + (MetricsData.shared.isSample ? " · sample numbers, not yours" : "")) {
                 Chart {
                     ForEach(days.filter { ($0.steps ?? 0) > 0 }) { d in
                         BarMark(x: .value("Day", d.day, unit: .day), y: .value("Steps", d.steps ?? 0))
@@ -339,10 +342,11 @@ struct FitnessBook {
     /// Food and weigh-ins filed by day once (5 Dec: the month cards read hundreds of days, each a scan of the logs).
     private let foodByDay: [Date: Nutrients]
     private let weightByDay: [Date: Double]
-    private let calendar: Calendar
+    /// Gregorian, the phone's zone, weeks from Monday.
+    let calendar: Calendar
 
     init(foods: [FoodSnap], weights: [WeightSnap], logs: [WorkoutLog], watch: Bool) {
-        var c = Calendar.current
+        var c = Day.calendar
         c.firstWeekday = 2
         calendar = c
         summary = FitnessSummary(foods: foods, weights: weights)
@@ -405,11 +409,12 @@ struct FitnessBook {
     func sessions(inWeek start: Date) -> Int { week(start).reduce(0) { $0 + $1.sessions } }
 
     /// The months to show, newest first: back to the first thing logged (at most a year), at least the last 3.
-    func months() -> [Date] {
+    /// `wholeYear`: always this month and the eleven before (the Food screen's day picker).
+    func months(wholeYear: Bool = false) -> [Date] {
         let thisMonth = calendar.dateInterval(of: .month, for: .now)?.start ?? .now
         let firsts = [summary.foods.first?.day, summary.weights.first?.day].compactMap { $0 }
         let earliest = firsts.min().flatMap { calendar.dateInterval(of: .month, for: $0)?.start } ?? thisMonth
-        let back = max(2, min(11, calendar.dateComponents([.month], from: earliest, to: thisMonth).month ?? 2))
+        let back = wholeYear ? 11 : max(2, min(11, calendar.dateComponents([.month], from: earliest, to: thisMonth).month ?? 2))
         return (0...back).compactMap { calendar.date(byAdding: .month, value: -$0, to: thisMonth) }
     }
 
@@ -535,18 +540,23 @@ struct MacroSplit: View {
 }
 
 /// A month as a calendar, a row a week: each day a ring of its calories against the aim, a green dot for training
-/// and a blue one for a weigh-in. Tapping a week opens it; weeks still to come can't be opened.
+/// and a blue one for a weigh-in. Tapping a week opens it; weeks still to come can't be opened. With `onPickDay`
+/// (the Food screen's day picker) each day is tapped instead, the picked one filled, and days to come can't be.
 struct FitnessMonthCard: View {
     /// On a photograph (DESIGN.md › Home › On the photograph): its light for the words, its glass.
     @Environment(\.photoTheme) private var photoTheme
     let month: Date
     let book: FitnessBook
     let onOpen: (Date) -> Void
+    /// The day shown, when picking one.
+    var picked: Date? = nil
+    /// Picks a day (a day a tap) instead of opening weeks.
+    var onPickDay: ((Date) -> Void)? = nil
 
     private static let letters = ["M", "T", "W", "T", "F", "S", "S"]
 
     var body: some View {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let aim = Double(FitnessTargets.today.calories)
         let today = calendar.startOfDay(for: .now)
         let starts = book.weeks(in: month)
@@ -569,8 +579,32 @@ struct FitnessMonthCard: View {
                         .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
                         .frame(maxWidth: .infinity)
                 }
-                Color.clear.frame(width: 18)
+                if onPickDay == nil { Color.clear.frame(width: 18) }
             }
+            if let onPickDay {
+                ForEach(starts, id: \.self) { start in
+                    HStack(spacing: 0) {
+                        ForEach(weeks[start] ?? []) { d in
+                            let isPicked = picked.map { calendar.isDate($0, inSameDayAs: d.day) } ?? false
+                            Button { onPickDay(d.day) } label: {
+                                dayCell(d, inMonth: calendar.isDate(d.day, equalTo: month, toGranularity: .month), aim: aim, today: today)
+                                    .background {
+                                        if isPicked { Circle().fill((photoTheme?.cream ?? Theme.ink).opacity(0.16)).frame(width: 42, height: 42).offset(y: -4) }
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(d.day > today)
+                            .opacity(d.day > today ? 0.45 : 1)
+                            .accessibilityLabel(d.day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                            .accessibilityValue(d.logged ? "\(FoodText.kcal(d.food.calories)) kcal" : "Nothing logged")
+                            .accessibilityAddTraits(isPicked ? .isSelected : [])
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+            } else {
             ForEach(starts, id: \.self) { start in
                 let future = start > today
                 Button { onOpen(start) } label: {
@@ -595,6 +629,7 @@ struct FitnessMonthCard: View {
                 .accessibilityLabel("Week of \(start.formatted(.dateTime.day().month(.wide)))")
                 .accessibilityValue(book.describeWeek(start))
                 .accessibilityHint("Opens the week")
+            }
             }
             // Always six rows tall, so the cards of the stack line up.
             ForEach(0..<max(0, 6 - starts.count), id: \.self) { _ in
@@ -622,7 +657,7 @@ struct FitnessMonthCard: View {
                     .stroke(d.food.calories > aim * 1.1 ? FitnessStyle.calories : FitnessStyle.calories.opacity(0.7),
                             style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                Text("\(Calendar.current.component(.day, from: d.day))")
+                Text("\(Day.calendar.component(.day, from: d.day))")
                     .font(Typography.caption)
                     .foregroundStyle(inMonth ? (photoTheme?.cream ?? Theme.ink) : (photoTheme?.soft ?? Theme.subtle).opacity(0.5))
             }
@@ -714,7 +749,7 @@ struct FitnessWeekView: View {
         let days = book.week(start)
         let stats = book.stats(days)
         let targets = FitnessTargets.today
-        let end = Calendar.current.date(byAdding: .day, value: 6, to: start) ?? start
+        let end = Day.calendar.date(byAdding: .day, value: 6, to: start) ?? start
         let thisWeek = book.weekStart(.now)
         VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -804,7 +839,7 @@ struct FitnessWeekView: View {
         }
         .skyBackground(.workouts)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .sensoryFeedback(.selection, trigger: start)
     }
 
@@ -815,7 +850,7 @@ struct FitnessWeekView: View {
     }
 
     private func move(_ by: Int) {
-        guard let next = Calendar.current.date(byAdding: .day, value: 7 * by, to: start) else { return }
+        guard let next = Day.calendar.date(byAdding: .day, value: 7 * by, to: start) else { return }
         withAnimation(.snappy) { start = next }
     }
 
@@ -852,7 +887,7 @@ struct FitnessWeekView: View {
     }
 
     private func dayRow(_ d: FitnessDay) -> some View {
-        let future = d.day > Calendar.current.startOfDay(for: .now)
+        let future = d.day > Day.calendar.startOfDay(for: .now)
         let extras = [d.sessions > 0 ? "\(d.sessions) session\(d.sessions == 1 ? "" : "s")" : nil,
                       d.weight.map { "\(FoodText.kg($0)) kg" },
                       d.steps.map { "\(Int($0).formatted()) steps" }].compactMap { $0 }

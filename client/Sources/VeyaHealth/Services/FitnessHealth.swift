@@ -166,8 +166,8 @@ enum FitnessHealth {
     /// one app syncing it to another, or logged twice), it counts once.
     static func otherAppsFood(on day: Date) async -> Nutrients? {
         guard isOn else { return nil }
-        let start = Calendar.current.startOfDay(for: day)
-        let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start
+        let start = Day.calendar.startOfDay(for: day)
+        let end = Day.calendar.date(byAdding: .day, value: 1, to: start) ?? start
         let inDay = HKQuery.predicateForSamples(withStart: start, end: end)
         let notOurs = NSCompoundPredicate(notPredicateWithSubpredicate: HKQuery.predicateForObjects(from: HKSource.default()))
         let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [inDay, notOurs])
@@ -213,7 +213,7 @@ enum FitnessHealth {
     /// Weigh-ins from other apps and smart scales in the last 90 days: (sample id, day, kg).
     static func otherWeighIns() async -> [(id: String, day: Date, kg: Double)] {
         guard isOn else { return [] }
-        let since = Calendar.current.date(byAdding: .day, value: -90, to: .now) ?? .now
+        let since = Day.calendar.date(byAdding: .day, value: -90, to: .now) ?? .now
         let notOurs = NSCompoundPredicate(notPredicateWithSubpredicate: HKQuery.predicateForObjects(from: HKSource.default()))
         let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [HKQuery.predicateForSamples(withStart: since, end: nil), notOurs])
         let descriptor = HKSampleQueryDescriptor(predicates: [.quantitySample(type: HKQuantityType(.bodyMass), predicate: predicate)],

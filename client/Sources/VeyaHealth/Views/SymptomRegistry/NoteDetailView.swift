@@ -134,7 +134,7 @@ struct NoteDetailView: View {
     // MARK: Context
 
     private var contextTiles: some View {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let day = calendar.startOfDay(for: note.createdAt)
         let sleep = SampleDaily.values(for: day).sleep
         let usual = HealthProfileEngine.average((1...28).compactMap { offset in
@@ -146,10 +146,12 @@ struct NoteDetailView: View {
         }.count
 
         return HStack(alignment: .top, spacing: 8) {
+            // Only this person's own sleep: the demo's sample night isn't a fact about the day they felt unwell
+            // (18 Dec: "7h · About your average" from samples).
             contextTile(
                 "Sleep the night before",
-                value: formatDuration(minutes: Int((sleep * 60).rounded())),
-                line: abs(delta) < 10 ? "About your average" : "\(formatDuration(minutes: abs(delta))) \(delta < 0 ? "under" : "over") your average"
+                value: SampleDaily.isReal && sleep > 0 ? formatDuration(minutes: Int((sleep * 60).rounded())) : "–",
+                line: !SampleDaily.isReal ? "Connect Apple Health" : (sleep <= 0 ? "Not recorded" : (abs(delta) < 10 ? "About your average" : "\(formatDuration(minutes: abs(delta))) \(delta < 0 ? "under" : "over") your average"))
             )
             contextTile("Similar notes", value: "\(similar)", line: "\(note.category.title) this month")
             Button { editingTemperature = true } label: {

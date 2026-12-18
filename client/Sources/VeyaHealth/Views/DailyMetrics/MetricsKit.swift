@@ -284,7 +284,7 @@ struct StatusChip: View {
 
 /// Short weekday names for the last `count` days, ending today: "Tue" … "Mon".
 func recentWeekdays(_ count: Int = 7) -> [String] {
-    let calendar = Calendar.current
+    let calendar = Day.calendar
     return (0..<count).reversed().map { offset in
         let day = calendar.date(byAdding: .day, value: -offset, to: .now) ?? .now
         return day.formatted(.dateTime.weekday(.abbreviated))

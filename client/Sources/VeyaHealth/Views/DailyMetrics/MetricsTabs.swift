@@ -41,18 +41,23 @@ struct OverviewTab: View {
             }
             .padding(.bottom, 6)
 
-            if MetricsSample.hasAnything {
+            // The day's rings, only those there's a reading for (7 Dec): sleep when a night was recorded,
+            // Move and Exercise when a watch gave its rings.
+            let hasNight = sleep.totalMinutes > 0
+            let rings = MetricsSample.ringsFromWatch
+            if MetricsSample.hasAnything, hasNight || rings {
                 HStack(spacing: 18) {
-                    StackedRings(rings: [
-                        (sleep.achieved, Theme.Metric.purple),
-                        (move.progress, Theme.Metric.orange),
-                        (exercise.progress, Theme.Metric.green),
-                    ], lineWidth: 12)
+                    StackedRings(rings: (hasNight ? [(progress: sleep.achieved, color: Theme.Metric.purple)] : [])
+                        + (rings ? [(progress: move.progress, color: Theme.Metric.orange), (progress: exercise.progress, color: Theme.Metric.green)] : []), lineWidth: 12)
                     .frame(width: 124, height: 124)
                     VStack(spacing: 12) {
-                        LegendRow(color: Theme.Metric.purple, name: "Sleep", value: "\(Int((sleep.achieved * 100).rounded()))%", detail: formatDuration(minutes: sleep.totalMinutes))
-                        LegendRow(color: Theme.Metric.orange, name: "Move", value: "\(Int((move.progress * 100).rounded()))%", detail: "\(move.value) kcal")
-                        LegendRow(color: Theme.Metric.green, name: "Exercise", value: "\(Int((exercise.progress * 100).rounded()))%", detail: "\(exercise.value) min")
+                        if hasNight {
+                            LegendRow(color: Theme.Metric.purple, name: "Sleep", value: "\(Int((sleep.achieved * 100).rounded()))%", detail: formatDuration(minutes: sleep.totalMinutes))
+                        }
+                        if rings {
+                            LegendRow(color: Theme.Metric.orange, name: "Move", value: "\(Int((move.progress * 100).rounded()))%", detail: "\(move.value) kcal")
+                            LegendRow(color: Theme.Metric.green, name: "Exercise", value: "\(Int((exercise.progress * 100).rounded()))%", detail: "\(exercise.value) min")
+                        }
                     }
                 }
                 .padding(16)
@@ -84,7 +89,8 @@ struct OverviewTab: View {
                 OverviewCard(
                     tab: .sleep,
                     value: formatDuration(minutes: sleep.totalMinutes),
-                    note: (abs(delta) >= 5 ? "\(delta > 0 ? "↑" : "↓") \(formatDuration(minutes: abs(delta))) vs usual · " : "")
+                    note: (MetricsSample.sleepScore.map { "Score \($0.total) · " } ?? "")
+                        + (abs(delta) >= 5 && usual > 0 ? "\(delta > 0 ? "↑" : "↓") \(formatDuration(minutes: abs(delta))) vs usual · " : "")
                         + "\(Int((sleep.achieved * 100).rounded()))% of goal",
                     onOpen: onOpen
                 ) {
@@ -96,7 +102,9 @@ struct OverviewTab: View {
                 OverviewCard(
                     tab: .activity,
                     value: "\(steps.formatted()) steps",
-                    note: "Move \(Int((move.progress * 100).rounded()))% · \(MetricsSample.workouts.count) workouts · \(MetricsSample.distanceKm.formatted()) km",
+                    note: [MetricsSample.ringsFromWatch ? "Move \(Int((move.progress * 100).rounded()))%" : nil,
+                           MetricsSample.workouts.isEmpty ? nil : "\(MetricsSample.workouts.count) workout\(MetricsSample.workouts.count == 1 ? "" : "s")",
+                           MetricsSample.distanceKm > 0 ? "\(MetricsSample.distanceKm.formatted()) km" : nil].compactMap { $0 }.joined(separator: " · "),
                     onOpen: onOpen
                 ) {
                     HourBars(values: MetricsSample.hourlySteps, color: Theme.Metric.orange)
@@ -107,8 +115,10 @@ struct OverviewTab: View {
             if MetricsSample.hasVitals {
                 OverviewCard(
                     tab: .vitals,
-                    value: "\(MetricsSample.restingHeartRate) bpm resting",
-                    note: "All \(MetricsSample.vitalTrends.count) vitals in your normal range",
+                    value: MetricsSample.hasRestingHeartRate ? "\(MetricsSample.restingHeartRate) bpm resting" : "\(MetricsSample.vitalTrends.count) readings",
+                    note: MetricsSample.vitalTrends.isEmpty ? "Heart rate through today"
+                        : MetricsSample.vitalsOutOfRange == 0 ? "\(MetricsSample.vitalTrends.count) readings in their usual range"
+                        : "\(MetricsSample.vitalsOutOfRange) outside the usual range",
                     onOpen: onOpen
                 ) {
                     TrendLine(values: MetricsSample.heartToday, color: Theme.Metric.red)
@@ -377,7 +387,7 @@ struct HourBars: View {
 
     var body: some View {
         let peak = Double(values.max() ?? 1)
-        let now = Calendar.current.component(.hour, from: .now)
+        let now = Day.calendar.component(.hour, from: .now)
         GeometryReader { geo in
             HStack(alignment: .bottom, spacing: 2) {
                 ForEach(Array(values.enumerated()), id: \.offset) { hour, value in
@@ -439,30 +449,49 @@ struct SleepTab: View {
                 }
                 .padding(.bottom, 4)
 
+                // The score first, straight under last night (7 Dec).
+                if recorded, let score = MetricsSample.sleepScore {
+                    SleepScoreCard(score: score)
+                }
+
                 if recorded {
                     CareTakeView(topic: .metricsTab(
                         id: "sleep",
                         title: "Last night \(formatDuration(minutes: sleep.totalMinutes)), \(Int((sleep.achieved * 100).rounded()))% of goal",
-                        summary: "Slept \(formatDuration(minutes: sleep.totalMinutes)) last night against a \(formatDuration(minutes: sleep.goalMinutes)) goal; this week's average is \(formatDuration(minutes: Int((average * 60).rounded()))). Efficiency \(Int((sleep.efficiency * 100).rounded()))%, consistency \(Int((sleep.consistency * 100).rounded()))%, woke \(MetricsSample.awakenings) times, fell asleep in \(MetricsSample.fellAsleepIn) min.",
+                        summary: "Slept \(formatDuration(minutes: sleep.totalMinutes)) last night against a \(formatDuration(minutes: sleep.goalMinutes)) goal; this week's average is \(formatDuration(minutes: Int((average * 60).rounded()))). Efficiency \(Int((sleep.efficiency * 100).rounded()))%"
+                            + (slept.count >= 2 ? ", consistency \(Int((sleep.consistency * 100).rounded()))%" : "")
+                            + ", woke \(MetricsSample.awakenings) times"
+                            + (MetricsSample.fellAsleepIn > 0 ? ", fell asleep in \(MetricsSample.fellAsleepIn) min" : "")
+                            + (MetricsSample.sleepScore.map { ". Sleep score \($0.total) of 100 (\($0.band))" } ?? "") + ".",
                         take: sleep.achieved >= 0.9
                             ? "Your sleep is close to your goal. Steady nights like this help energy, mood and blood sugar."
                             : "You're a bit short of your sleep goal. Short nights can show up as tiredness, headaches or a higher resting heart rate, so watch for that in your notes.",
                         questions: ["Is my sleep enough?", "Could my sleep be linked to my symptoms?", "How can I sleep better?", "Can my medicines affect my sleep?"]
                     ))
 
-                    stagesCard
+                    if !MetricsSample.stageShares.isEmpty {
+                        stagesCard
+                    }
 
+                    // Only what was measured (7 Dec): consistency needs two nights, "fell asleep" needs a source
+                    // that records getting into bed, "woke up" needs stages.
                     TileGrid {
                         MetricTile(label: "Efficiency", value: "\(Int((sleep.efficiency * 100).rounded()))%", note: "Time asleep in bed", symbol: "bed.double.fill", tint: Theme.Metric.purple) {
                             ProgressRing(progress: sleep.efficiency, lineWidth: 4, color: Theme.Metric.purple, track: Theme.Metric.purple.opacity(0.15))
                                 .frame(width: 26, height: 26)
                         }
-                        MetricTile(label: "Consistency", value: "\(Int((sleep.consistency * 100).rounded()))%", note: "Same times all week", symbol: "clock.fill", tint: Theme.Metric.blue) {
-                            ProgressRing(progress: sleep.consistency, lineWidth: 4, color: Theme.Metric.blue, track: Theme.Metric.blue.opacity(0.15))
-                                .frame(width: 26, height: 26)
+                        if slept.count >= 2 {
+                            MetricTile(label: "Consistency", value: "\(Int((sleep.consistency * 100).rounded()))%", note: "Same times all week", symbol: "clock.fill", tint: Theme.Metric.blue) {
+                                ProgressRing(progress: sleep.consistency, lineWidth: 4, color: Theme.Metric.blue, track: Theme.Metric.blue.opacity(0.15))
+                                    .frame(width: 26, height: 26)
+                            }
                         }
-                        MetricTile(label: "Fell asleep", value: "\(MetricsSample.fellAsleepIn)", unit: "min", note: "Under 20 is ideal", symbol: "moon.fill", tint: Theme.Metric.green)
-                        MetricTile(label: "Woke up", value: "\(MetricsSample.awakenings)", unit: "times", note: "\(MetricsSample.stageShares.last?.minutes ?? 0) min awake", symbol: "sunrise.fill", tint: Theme.Metric.orange)
+                        if MetricsSample.fellAsleepIn > 0 {
+                            MetricTile(label: "Fell asleep", value: "\(MetricsSample.fellAsleepIn)", unit: "min", note: "Under 20 is ideal", symbol: "moon.fill", tint: Theme.Metric.green)
+                        }
+                        if let awake = MetricsSample.stageShares.first(where: { $0.name == "Awake" }) {
+                            MetricTile(label: "Woke up", value: "\(MetricsSample.awakenings)", unit: "times", note: "\(awake.minutes) min awake", symbol: "sunrise.fill", tint: Theme.Metric.orange)
+                        }
                     }
                 }
 
@@ -515,7 +544,7 @@ struct SleepTab: View {
                     TileGrid {
                         ForEach(MetricsSample.overnight) { vital in
                             MetricTile(label: vital.name, value: vital.value, unit: vital.unit, note: vital.normal, symbol: vital.symbol, tint: vital.color) {
-                                TrendLine(values: vital.week, color: vital.color)
+                                MeasuredTrend(values: vital.week, color: vital.color)
                                     .frame(width: 34, height: 18)
                             }
                         }
@@ -623,7 +652,10 @@ struct ActivityTab: View {
     var body: some View {
         let steps = MetricsSample.weekSteps.last ?? 0
         let goal = Int(HealthProfileEngine.stepGoal)
-        let average = MetricsSample.weekSteps.reduce(0, +) / max(MetricsSample.weekSteps.count, 1)
+        let counted = MetricsSample.weekSteps.filter { $0 > 0 }
+        let average = counted.reduce(0, +) / max(counted.count, 1)
+        let hourly = MetricsSample.hourlySteps
+        let busiest = hourly.indices.max { hourly[$0] < hourly[$1] }
 
         MetricsPage(title: "Activity") {
             if !MetricsSample.hasActivity {
@@ -637,7 +669,9 @@ struct ActivityTab: View {
                     eyebrow: "Today",
                     value: steps.formatted(),
                     unit: "steps",
-                    line: "\(MetricsSample.distanceKm.formatted()) km · \(MetricsSample.flightsClimbed) floors climbed",
+                    line: [MetricsSample.distanceKm > 0 ? "\(MetricsSample.distanceKm.formatted()) km" : nil,
+                           MetricsSample.flightsClimbed > 0 ? "\(MetricsSample.flightsClimbed) floors climbed" : nil]
+                        .compactMap { $0 }.joined(separator: " · "),
                     color: MetricsTab.activity.color
                 ) {
                     LottieArt("Cycling")
@@ -648,26 +682,33 @@ struct ActivityTab: View {
                 CareTakeView(topic: .metricsTab(
                     id: "activity",
                     title: "\(steps.formatted()) steps today",
-                    summary: "\(steps.formatted()) steps today against a \(goal.formatted()) goal; this week's average is \(average.formatted()) a day. \(MetricsSample.distanceKm.formatted()) km and \(MetricsSample.flightsClimbed) floors today.",
+                    summary: "\(steps.formatted()) steps today against a \(goal.formatted()) goal; this week's average is \(average.formatted()) a day."
+                        + (MetricsSample.distanceKm > 0 ? " \(MetricsSample.distanceKm.formatted()) km today." : "")
+                        + (MetricsSample.flightsClimbed > 0 ? " \(MetricsSample.flightsClimbed) floors today." : "")
+                        + MetricsSample.activityMore.map { " \($0.name): \($0.value) \($0.unit)." }.joined(),
                     take: steps >= goal
                         ? "You've hit your step goal. Regular movement like this helps blood sugar, cholesterol and sleep."
                         : "You're under your step goal today. A short walk after meals is an easy way to add steps, and it helps blood sugar and sleep.",
                     questions: ["Am I active enough?", "Does activity help my cholesterol or sugar?", "How can I move more safely?", "Is my activity linked to my symptoms?"]
                 ))
 
-                HStack(spacing: 18) {
-                    StackedRings(rings: MetricsSample.activityRings.map { (progress: $0.progress, color: $0.color) }, lineWidth: 12)
-                        .frame(width: 124, height: 124)
-                    VStack(spacing: 12) {
-                        ForEach(MetricsSample.activityRings) { ring in
-                            LegendRow(color: ring.color, name: ring.name, value: "\(ring.value)/\(ring.goal)", detail: ring.unit)
+                // The rings only with a watch's own summary: without one, there are no real goals to close.
+                if MetricsSample.ringsFromWatch {
+                    HStack(spacing: 18) {
+                        StackedRings(rings: MetricsSample.activityRings.map { (progress: $0.progress, color: $0.color) }, lineWidth: 12)
+                            .frame(width: 124, height: 124)
+                        VStack(spacing: 12) {
+                            ForEach(MetricsSample.activityRings) { ring in
+                                LegendRow(color: ring.color, name: ring.name, value: "\(ring.value)/\(ring.goal)", detail: ring.unit)
+                            }
                         }
                     }
+                    .padding(16)
+                    .adaptiveGlass()
                 }
-                .padding(16)
-                .adaptiveGlass()
 
-                ChartCard(title: "Steps by hour", trailing: "Busiest 5–6 PM") {
+                if let busiest, hourly[busiest] > 0 {
+                ChartCard(title: "Steps by hour", trailing: "Busiest \(hourLabel(busiest))–\(hourLabel(busiest + 1))") {
                     HourBars(values: MetricsSample.hourlySteps, color: Theme.Metric.orange)
                         .frame(height: 90)
                     HStack {
@@ -679,7 +720,9 @@ struct ActivityTab: View {
                     .font(Typography.caption)
                     .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
                 }
+                }
 
+                if !counted.isEmpty {
                 ChartCard(title: "This week", trailing: "Avg \(average.formatted())") {
                     let labels = recentWeekdays()
                     Chart {
@@ -710,10 +753,21 @@ struct ActivityTab: View {
                     .frame(height: 150)
                     .accessibilityLabel("Steps each day this week, average \(average.formatted())")
                 }
+                }
 
-                TileGrid {
-                    MetricTile(label: "Distance", value: MetricsSample.distanceKm.formatted(), unit: "km", note: "Walking and running", symbol: "figure.walk", tint: Theme.Metric.blue)
-                    MetricTile(label: "Floors", value: "\(MetricsSample.flightsClimbed)", note: "Flights climbed", symbol: "figure.stairs", tint: Theme.Metric.purple)
+                // Today's other numbers, each only when Apple Health has it (7 Dec).
+                if MetricsSample.distanceKm > 0 || MetricsSample.flightsClimbed > 0 || !MetricsSample.activityMore.isEmpty {
+                    TileGrid {
+                        if MetricsSample.distanceKm > 0 {
+                            MetricTile(label: "Distance", value: MetricsSample.distanceKm.formatted(), unit: "km", note: "Walking and running", symbol: "figure.walk", tint: Theme.Metric.blue)
+                        }
+                        if MetricsSample.flightsClimbed > 0 {
+                            MetricTile(label: "Floors", value: "\(MetricsSample.flightsClimbed)", note: "Flights climbed", symbol: "figure.stairs", tint: Theme.Metric.purple)
+                        }
+                        ForEach(MetricsSample.activityMore) { item in
+                            MetricTile(label: item.name, value: item.value, unit: item.unit, note: item.normal, symbol: item.symbol, tint: item.color)
+                        }
+                    }
                 }
 
                 if !MetricsSample.workouts.isEmpty {
@@ -744,8 +798,18 @@ struct ActivityTab: View {
                         }
                     }
                 }
+
+                if !MetricsSample.mobility.isEmpty {
+                    VitalList(title: "Mobility", trailing: "From walking with your iPhone", vitals: MetricsSample.mobility)
+                }
             }
         }
+    }
+
+    /// "5 PM" for an hour of the day (24 reads as midnight).
+    private func hourLabel(_ hour: Int) -> String {
+        let h = hour % 24
+        return h == 0 ? "12 AM" : h < 12 ? "\(h) AM" : h == 12 ? "12 PM" : "\(h - 12) PM"
     }
 }
 
@@ -759,6 +823,8 @@ struct VitalsTab: View {
     var body: some View {
         let today = MetricsSample.heartToday
         let peak = today.enumerated().max { $0.element < $1.element }
+        let measured = today.filter { $0 > 0 }
+        let outside = MetricsSample.vitalsOutOfRange
 
         MetricsPage(title: "Vitals") {
             if !MetricsSample.hasVitals {
@@ -768,11 +834,16 @@ struct VitalsTab: View {
                     message: "Once Apple Health has your heart rate, you'll see today's range, each vital against its normal range and the half-year trend here."
                 )
             } else {
+                // The hero is resting heart rate when Apple Health has it, else today's average heart rate,
+                // else the first vital it does have (7 Dec: never a reading that isn't there).
+                let first = MetricsSample.vitalTrends.first
                 MetricsHero(
-                    eyebrow: "Resting heart rate",
-                    value: MetricsSample.restingHeartRate,
-                    unit: "bpm",
-                    line: "In your normal range\nall week",
+                    eyebrow: MetricsSample.hasRestingHeartRate ? "Resting heart rate" : !measured.isEmpty ? "Heart rate today" : (first?.name ?? "Vitals"),
+                    value: MetricsSample.hasRestingHeartRate ? MetricsSample.restingHeartRate
+                        : !measured.isEmpty ? "\(Int((measured.reduce(0, +) / Double(measured.count)).rounded()))" : (first?.value ?? "–"),
+                    unit: MetricsSample.hasRestingHeartRate || !measured.isEmpty ? "bpm" : (first?.unit ?? ""),
+                    line: MetricsSample.vitalTrends.isEmpty ? "From Apple Health"
+                        : outside == 0 ? "Your readings are in\ntheir usual range" : "\(outside) reading\(outside == 1 ? "" : "s") outside\nthe usual range",
                     color: MetricsTab.vitals.color
                 ) {
                     LottieArt("Vitals")
@@ -780,6 +851,7 @@ struct VitalsTab: View {
                 }
                 .padding(.bottom, 4)
 
+                if MetricsSample.hasRestingHeartRate {
                 CareTakeView(topic: .metricsTab(
                     id: "vitals",
                     title: "Resting heart rate \(MetricsSample.restingHeartRate) bpm",
@@ -787,7 +859,9 @@ struct VitalsTab: View {
                     take: "A steady resting heart rate is a good sign. A rise of 5 bpm or more for several days is worth noting, especially after starting a new medicine.",
                     questions: ["Is my heart rate normal?", "Can my medicines affect my heart rate?", "What change would be worrying?", "Is it linked to my sleep?"]
                 ))
+                }
 
+                if !measured.isEmpty {
                 ChartCard(title: "Heart rate today", trailing: "Range \(Int(today.min() ?? 0))–\(Int(today.max() ?? 0)) bpm") {
                     Chart {
                         ForEach(Array(today.enumerated()), id: \.offset) { hour, bpm in
@@ -836,6 +910,11 @@ struct VitalsTab: View {
                     .padding(.top, 6)
                     .accessibilityLabel("Heart rate today, from \(Int(today.min() ?? 0)) to \(Int(today.max() ?? 0)) beats per minute")
                 }
+                }
+
+                if !MetricsSample.heartAlerts.isEmpty {
+                    HeartAlertsCard(alerts: MetricsSample.heartAlerts)
+                }
 
                 if !MetricsSample.vitalTrends.isEmpty {
                     ChartCard(title: "Your vitals", trailing: "Last 7 days") {
@@ -849,13 +928,19 @@ struct VitalsTab: View {
                     }
                 }
 
-                ChartCard(title: "Resting vs active, this year", trailing: "Active · Resting") {
-                    HeartRateChart(
-                        points: MetricsSample.heartRate,
-                        months: MetricsSample.heartRateMonths,
-                        highlight: MetricsSample.heartRateHighlight
-                    )
-                    .frame(height: 130)
+                if !MetricsSample.mindHearing.isEmpty {
+                    VitalList(title: "Mind, hearing and water", trailing: "Last 7 days", vitals: MetricsSample.mindHearing)
+                }
+
+                if MetricsSample.heartRate.contains(where: { $0.resting > 0 || $0.active > 0 }) {
+                    ChartCard(title: "Resting vs active, this year", trailing: "Active · Resting") {
+                        HeartRateChart(
+                            points: MetricsSample.heartRate,
+                            months: MetricsSample.heartRateMonths,
+                            highlight: MetricsSample.heartRateHighlight
+                        )
+                        .frame(height: 130)
+                    }
                 }
             }
         }
@@ -894,17 +979,177 @@ private struct VitalRow: View {
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 8) {
-                StatusChip(text: vital.status)
-                TrendLine(values: vital.week, color: vital.color)
+                if !vital.status.isEmpty {
+                    StatusChip(text: vital.status, color: vital.status == "Normal" || vital.status == "OK" ? Theme.good : Theme.Metric.orange)
+                }
+                MeasuredTrend(values: vital.week, color: vital.color)
                     .frame(width: 64, height: 24)
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(vital.name) \(vital.value) \(vital.unit), \(vital.status). \(vital.normal)")
+        .accessibilityLabel("\(vital.name) \(vital.value) \(vital.unit)\(vital.status.isEmpty ? "" : ", \(vital.status)"). \(vital.normal)")
     }
 }
 
 // MARK: - Shared pieces
+
+/// A trend from the days that were measured only (a day without a reading isn't a zero); nothing under two.
+struct MeasuredTrend: View {
+    let values: [Double]
+    var color: Color = Theme.ink
+
+    var body: some View {
+        let measured = values.filter { $0 > 0 }
+        if measured.count >= 2 {
+            TrendLine(values: measured, color: color)
+        }
+    }
+}
+
+/// A glass card of vitals as rows (Mobility; Mind, hearing and water).
+struct VitalList: View {
+    @Environment(\.photoTheme) private var photoTheme
+    let title: String
+    var trailing: String? = nil
+    let vitals: [VitalTrend]
+
+    var body: some View {
+        ChartCard(title: title, trailing: trailing) {
+            VStack(spacing: 0) {
+                ForEach(Array(vitals.enumerated()), id: \.offset) { index, vital in
+                    if index > 0 { Divider().overlay((photoTheme?.cream ?? Theme.ink).opacity(0.06)) }
+                    VitalRow(vital: vital)
+                        .padding(.vertical, 10)
+                }
+            }
+        }
+    }
+}
+
+/// The watch's heart alerts in the last 30 days, only those that happened.
+private struct HeartAlertsCard: View {
+    @Environment(\.photoTheme) private var photoTheme
+    let alerts: [HeartAlert]
+
+    var body: some View {
+        ChartCard(title: "Alerts", trailing: "Last 30 days") {
+            VStack(spacing: 12) {
+                ForEach(alerts) { alert in
+                    HStack(spacing: 12) {
+                        Image(systemName: alert.symbol)
+                            .font(Typography.subtext)
+                            .foregroundStyle(alert.color)
+                            .frame(width: 36, height: 36)
+                            .background(alert.color.opacity(0.15), in: Circle())
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(alert.name)
+                                .font(Typography.subtext)
+                                .foregroundStyle(photoTheme?.cream ?? Theme.ink)
+                            Text(alert.detail)
+                                .font(Typography.caption)
+                                .foregroundStyle(photoTheme?.soft ?? Theme.subtle)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 8)
+                        Text("\(alert.count)×")
+                            .font(Typography.numeral(22))
+                            .foregroundStyle(photoTheme?.cream ?? Theme.ink)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+}
+
+/// Last night's sleep score: a ring drawing to the score in the band's colour, the three parts as bars against
+/// their share (duration 50, bedtime 30, interruptions 20), and the week's scores as small bars.
+private struct SleepScoreCard: View {
+    @Environment(\.photoTheme) private var photoTheme
+    let score: SleepScoreSummary
+
+    var body: some View {
+        ChartCard(title: "Sleep score", trailing: score.band) {
+            HStack(spacing: 18) {
+                ZStack {
+                    ProgressRing(progress: Double(score.total) / 100, lineWidth: 10, color: score.color, track: score.color.opacity(0.15))
+                    VStack(spacing: 0) {
+                        Text("\(score.total)")
+                            .font(Typography.numeral(40))
+                            .foregroundStyle(photoTheme?.cream ?? Theme.ink)
+                            .contentTransition(.numericText())
+                        Text("of 100")
+                            .font(Typography.caption)
+                            .foregroundStyle(photoTheme?.soft ?? Theme.subtle)
+                    }
+                }
+                .frame(width: 112, height: 112)
+                VStack(spacing: 12) {
+                    part("Duration", score.duration, of: 50, color: Theme.Metric.purple)
+                    part("Bedtime", score.bedtime, of: 30, color: Theme.Metric.blue)
+                    part("Interruptions", score.interruptions, of: 20, color: Theme.Metric.orange)
+                }
+            }
+            if score.week.compactMap({ $0 }).count >= 2 {
+                week
+                    .padding(.top, 6)
+            }
+            Text("Apple's own score isn't shared with apps. This one is worked out from the same three parts, so it lands close.")
+                .font(Typography.caption)
+                .foregroundStyle(photoTheme?.soft ?? Theme.subtle)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 4)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Sleep score \(score.total) of 100, \(score.band). Duration \(score.duration) of 50, bedtime \(score.bedtime) of 30, interruptions \(score.interruptions) of 20.")
+    }
+
+    private func part(_ name: String, _ value: Int, of total: Int, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(name)
+                    .foregroundStyle(photoTheme?.soft ?? Theme.subtle)
+                Spacer()
+                Text("\(value)/\(total)")
+                    .foregroundStyle(photoTheme?.cream ?? Theme.ink)
+                    .monospacedDigit()
+            }
+            .font(Typography.caption)
+            GeometryReader { geo in
+                Capsule().fill(color.opacity(0.15))
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(color).frame(width: geo.size.width * CGFloat(value) / CGFloat(max(total, 1)))
+                    }
+            }
+            .frame(height: 6)
+        }
+    }
+
+    /// The week's scores as bars, a night without one as a faint dot.
+    private var week: some View {
+        let labels = recentWeekdays(7)
+        let days = Array(score.week.suffix(7))
+        return HStack(alignment: .bottom, spacing: 6) {
+            ForEach(Array(days.enumerated()), id: \.offset) { index, value in
+                VStack(spacing: 4) {
+                    if let value {
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(index == days.count - 1 ? score.color : score.color.opacity(0.35))
+                            .frame(height: max(4, 40 * CGFloat(value) / 100))
+                    } else {
+                        Circle().fill((photoTheme?.cream ?? Theme.ink).opacity(0.15)).frame(width: 4, height: 4)
+                    }
+                    Text(labels.indices.contains(index + labels.count - days.count) ? labels[index + labels.count - days.count] : "")
+                        .font(Typography.caption)
+                        .foregroundStyle(photoTheme?.soft ?? Theme.subtle)
+                }
+                .frame(maxWidth: .infinity, alignment: .bottom)
+            }
+        }
+        .frame(height: 62, alignment: .bottom)
+        .accessibilityHidden(true)
+    }
+}
 
 /// A tab with nothing in it yet: what will show here once Apple Health has it. The banner above
 /// says how to connect and carries the button, so this stays a quiet note rather than a second one.

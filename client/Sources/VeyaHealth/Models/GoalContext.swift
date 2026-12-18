@@ -36,7 +36,7 @@ struct GoalContext {
     /// Edit profile: conditions, family history, lifestyle, focus.
     private let person: UserProfile
 
-    private static let calendar = Calendar.current
+    private static var calendar: Calendar { Day.calendar }
 
     init(notes: [SymptomNote], documents: [MedicalDocument], medications: [Medication], now: Date = .now) {
         let calendar = Self.calendar
@@ -71,6 +71,14 @@ struct GoalContext {
     }
 
     private var hasBloodPressureMedicine: Bool { medicines.active.contains { $0.category == .bloodPressure } }
+    /// Folic acid or a prenatal vitamin already in their Medicines. Veya never suggests starting one (7 Dec): without
+    /// it, the suggestion is to ask their doctor; with it, to keep taking what they have.
+    private var takesFolicAcid: Bool {
+        medications.contains { medication in
+            let name = medication.name.lowercased()
+            return ["folic", "folate", "prenatal"].contains { name.contains($0) }
+        }
+    }
 
     private func hours(_ value: Double) -> String { HealthProfileEngine.hours(value) }
     private func day(_ date: Date) -> String { date.formatted(.dateTime.day().month(.abbreviated)) }
@@ -180,11 +188,13 @@ struct GoalContext {
         if person.womensHealthEnabled {
             switch person.stage ?? .periods {
             case .pregnant:
-                out.append(mine("Prenatal Vitamin Daily", "You're pregnant: folic acid every day matters", .prescriptions))
+                if takesFolicAcid {
+                    out.append(mine("Prenatal Vitamin Daily", "Keeps your prenatal vitamin from Medicines on track", .prescriptions))
+                }
             case .postpartum:
                 out.append(mine("Pelvic Floor Daily", "A few minutes a day helps recovery after birth", .symptoms))
             case .perimenopause, .menopause:
-                out.append(mine("Calcium Every Day", "Bones need more care around menopause", .labs))
+                out.append(mine("Calcium-Rich Food Daily", "Bones need more care around menopause", .labs))
             case .periods, .trying:
                 if CycleCache.summary.heavyDaysRecent >= 3 {
                     out.append(mine("Iron-Rich Food Daily", "Heavy periods in your body logs", .labs))
@@ -337,9 +347,11 @@ struct GoalContext {
         let days = (0..<7).compactMap { Self.calendar.date(byAdding: .day, value: -$0, to: Self.calendar.startOfDay(for: .now)) }
         var due = 0, taken = 0
         for medication in scheduled {
-            for date in days where medication.isDue(on: date) {
-                due += medication.times.count
-                taken += medication.times.filter { medication.log(at: $0, on: date)?.takenAt != nil }.count
+            for date in days {
+                let key = Day.key(of: date, calendar: Self.calendar)
+                let times = medication.dueTimes(on: key)
+                due += times.count
+                taken += times.filter { medication.log(at: $0, on: key)?.takenAt != nil }.count
             }
         }
         if due > 0 {
@@ -559,17 +571,21 @@ struct GoalContext {
         var out: [GoalSuggestion] = []
         switch person.stage ?? .periods {
         case .pregnant:
-            out.append(mine("Take my prenatal vitamin every day.", "You're pregnant: folic acid and iron matter every day", .prescriptions))
+            out.append(takesFolicAcid
+                ? mine("Take my prenatal vitamin every day.", "It's in your medicines", .prescriptions)
+                : mine("Ask my doctor about folic acid and iron in pregnancy.", "You're pregnant, from your profile", .prescriptions))
             out.append(mine("Do 3 sets of pelvic floor exercises every day.", "Pregnancy, from your profile", .symptoms))
             out.append(mine("Walk 20 to 30 minutes on 5 days per week.", "Gentle activity helps in pregnancy, as agreed with your midwife", .metrics))
         case .postpartum:
             out.append(mine("Do 3 sets of pelvic floor exercises every day.", "Recovery after birth, from your profile", .symptoms))
             out.append(mine("Rate my mood every evening for the next 4 weeks.", "The weeks after birth, from your profile", .symptoms))
         case .perimenopause, .menopause:
-            out.append(mine("Get calcium and vitamin D every day.", "Bones need more care around menopause", .labs))
+            out.append(mine("Eat a calcium-rich food every day.", "Bones need more care around menopause", .labs))
             out.append(mine("Do 2 strength or weight-bearing workouts every week.", "Keeps bones strong around menopause", .metrics))
         case .trying:
-            out.append(mine("Take folic acid every day.", "Trying to conceive, from your profile", .prescriptions))
+            out.append(takesFolicAcid
+                ? mine("Take my folic acid every day.", "It's in your medicines", .prescriptions)
+                : mine("Ask my doctor about folic acid before pregnancy.", "Trying to conceive, from your profile", .prescriptions))
             out.append(mine("Log my period and body every day this month.", "Better logs, better fertile-window predictions", .symptoms))
         case .periods:
             out.append(mine("Log my period and body every day this month.", cycle.hasData ? "Daily logs make your predictions better" : "Start your cycle history", .symptoms))

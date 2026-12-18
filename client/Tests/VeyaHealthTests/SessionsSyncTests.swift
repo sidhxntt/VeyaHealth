@@ -63,6 +63,19 @@ struct SessionsSyncTests {
         #expect(SyncDefaults.changedKeys(now, from: now).isEmpty)
     }
 
+    @Test func anotherAccountAsksBeforeRemovingUnsentChanges() {
+        typealias Kept = SyncEngine.KeptCopy
+        // Signed out by the server with 12 changes kept, then in with Google instead of Apple: a new account.
+        #expect(Kept.check(kept: "apple-account", signingIn: "google-account", unsent: 12) == .wouldRemove(unsent: 12))
+        // The same account again keeps them; so does the account the kept one was merged into.
+        #expect(Kept.check(kept: "apple-account", signingIn: "apple-account", unsent: 12) == .proceed)
+        #expect(Kept.check(kept: "apple-account", signingIn: "survivor", merged: ["apple-account"], unsent: 12) == .proceed)
+        // Nothing unsent, or no copy kept here: nothing to lose, so nothing to ask.
+        #expect(Kept.check(kept: "apple-account", signingIn: "google-account", unsent: 0) == .proceed)
+        #expect(Kept.check(kept: nil, signingIn: "google-account", unsent: 12) == .proceed)
+        #expect(Kept.check(kept: "apple-account", signingIn: nil, unsent: 12) == .proceed)
+    }
+
     @Test func aFreshInstallSendsNothingBeforeItHasTheAccount() {
         // Regression: a new phone's empty profile and settings must never go up as removals.
         let fresh = SyncEngine.keysToSend(changed: ["profile.name", "onboarding.done"], here: [], server: nil, pulledOnce: false)
@@ -169,7 +182,7 @@ struct SessionsSyncTests {
         let context = ModelContext(try container())
         let medication = Medication(draft: MedicationDraft())
         context.insert(medication)
-        let dose = DoseLog(day: .now, minute: 480, takenAt: .now, skipped: false)
+        let dose = DoseLog(day: Day.today, minute: 480, takenAt: .now, skipped: false)
         context.insert(dose)
         dose.medication = medication
         try context.save()
@@ -177,5 +190,16 @@ struct SessionsSyncTests {
         #expect(SyncRecords.item(for: dose)?.kind == .doseLog)
         #expect(SyncRecords.item(.medication, medication.syncID, in: context)?.id == medication.syncID)
         #expect(SyncRecords.item(.medication, "missing", in: context) == nil)
+    }
+
+    @Test func settingsChangedWhileNothingWatchedStillGoUp() {
+        // Changed while sync was paused (or before the app could journal it): measured against the server's copy.
+        let server = ["units": "a", "name": "b"]
+        let here = ["units": "c", "name": "b"]
+        let seen = SyncEngine.watchFrom(server: server, here: here)
+        #expect(SyncDefaults.changedKeys(here, from: seen) == ["units"])
+        // Nothing known from the server yet: start from what's here, as before.
+        #expect(SyncEngine.watchFrom(server: nil, here: here) == here)
+        #expect(SyncEngine.watchFrom(server: [:], here: here) == here)
     }
 }

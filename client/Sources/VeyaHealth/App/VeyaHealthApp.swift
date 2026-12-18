@@ -20,8 +20,9 @@ struct VeyaHealthApp: App {
     var body: some Scene {
         WindowGroup {
             ZStack {
-                // Too old for the backend (`GET /v1/app/config`): only the update screen, and nothing syncs.
-                if config.updateRequired {
+                // Too old for the backend (`GET /v1/app/config`): the update screen, and nothing syncs. From there the
+                // app can still be opened on what this iPhone holds, for this launch (`usingWithoutSync`).
+                if config.updateRequired && !config.usingWithoutSync {
                     UpdateRequiredView()
                         .transition(.opacity)
                 } else {
@@ -29,6 +30,12 @@ struct VeyaHealthApp: App {
                         .transition(.opacity)
                 }
             }
+            // Opened through ModelStore (reminders' background work shares it): a store an update can't migrate is
+            // moved aside and filled again from the account. The models are listed in ModelStore.models. A launch
+            // that ran from memory moves onto the store's file once it can be read (`ModelStore.reopen`): the views
+            // are made again on it (a new `id`), so none keeps a record from the store in memory.
+            .id(ModelStore.live.reopenings)
+            .modelContainer(ModelStore.container(for: ModelStore.models))
             // Any text that doesn't name a role still gets the app's face (SF Compact): see DESIGN.md › Typography.
             .font(Typography.subtext)
             // The launch screen's night (Assets › LaunchGround) under everything, and on the window itself, so the
@@ -46,9 +53,6 @@ struct VeyaHealthApp: App {
                 if old == .background, new != .background { Task { await config.refreshIfDue() } }
             }
         }
-        // Opened through ModelStore, once (reminders' background work shares it): a store an update can't migrate
-        // is moved aside and filled again from the account. The models are listed in ModelStore.models.
-        .modelContainer(ModelStore.container(for: ModelStore.models))
     }
 }
 

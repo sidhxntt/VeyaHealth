@@ -141,7 +141,7 @@ struct ConnectionDetailView: View {
         }
         .skyBackground(.myHealth)
         .environment(\.openCare, OpenCare { topic in onAskCare(topic) })
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(32)
         .sensoryFeedback(.selection, trigger: current.id)

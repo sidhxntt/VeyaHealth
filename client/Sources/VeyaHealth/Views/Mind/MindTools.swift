@@ -63,9 +63,12 @@ struct MindCheckSheet: View {
                             .font(Typography.caption)
                             .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
                             .fixedSize(horizontal: false, vertical: true)
+                        // Room for three lines whatever the question, so the answers under it stay where they were
+                        // from one question to the next (they jumped with the question's length, 18 Dec).
                         Text(question.text)
                             .font(Typography.cardTitle)
                             .fixedSize(horizontal: false, vertical: true)
+                            .frame(minHeight: 84, alignment: .topLeading)
                             .id(page)
                             .transition(.opacity)
                         ForEach(Array(question.answers.enumerated()), id: \.offset) { _, answer in
@@ -73,12 +76,12 @@ struct MindCheckSheet: View {
                             Button { pick(answer.1) } label: {
                                 Text(answer.0)
                                     .font(Typography.subtext)
-                                    .foregroundStyle(isOn ? (photoTheme?.deep ?? Color.white) : (photoTheme?.cream ?? Theme.ink))
+                                    .foregroundStyle(answerInk(isOn))
                                     .multilineTextAlignment(.leading)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .padding(16)
                                     .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                                    .background(isOn ? (photoTheme?.cream ?? MindStyle.accent) : (photoTheme.map { $0.cream.opacity(0.1) } ?? Color.white.opacity(0.75)), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                    .background(answerFill(isOn), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                             }
                             .buttonStyle(CardButtonStyle())
                         }
@@ -104,8 +107,19 @@ struct MindCheckSheet: View {
             .scrollIndicators(.hidden)
         }
         .skyBackground(.symptoms, entrance: .zoom)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .sensoryFeedback(.selection, trigger: page)
+    }
+
+    private func answerInk(_ on: Bool) -> Color {
+        on ? (photoTheme?.deep ?? Color.white) : (photoTheme?.cream ?? Theme.ink)
+    }
+
+    /// Frosted white on a light photograph, a faint cream wash on a dark one.
+    private func answerFill(_ on: Bool) -> Color {
+        if on { return photoTheme?.cream ?? MindStyle.accent }
+        guard let photoTheme else { return Color.white.opacity(0.75) }
+        return photoTheme.light ? Color.white.opacity(0.62) : photoTheme.cream.opacity(0.1)
     }
 
     private func pick(_ value: Int) {
@@ -129,28 +143,31 @@ struct MindCheckSheet: View {
     @ViewBuilder
     private var result: some View {
         let band = check.band(score)
+        // A yes to the self-harm question outranks the score: the help lines lead, and a low score's green
+        // "keep doing what helps" isn't said beside them (18 Dec).
+        let tone = safety ? Theme.Metric.orange : band.color
+        if safety {
+            MindHelpLines(title: "You mentioned thoughts of harming yourself. Please reach out today.")
+        }
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("\(score)")
                     .font(Typography.numeral(64))
-                    .foregroundStyle(band.color)
+                    .foregroundStyle(tone)
                 Text("of \(check.maxScore)")
                     .font(Typography.subtext)
                     .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
             }
             Text(band.title)
                 .font(Typography.cardTitle)
-                .foregroundStyle(band.color)
-            Text(band.advice)
+                .foregroundStyle(tone)
+            Text(safety ? "Whatever the score, those thoughts are worth talking through today, with a doctor or someone you trust." : band.advice)
                 .font(Typography.subtext)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .adaptiveGlass(radius: 24, shadow: false)
-        if safety {
-            MindHelpLines(title: "You mentioned thoughts of harming yourself. Please reach out today.")
-        }
         Text(check.source)
             .font(Typography.caption)
             .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
@@ -185,7 +202,7 @@ struct MindHelpLines: View {
                 Link(destination: MindHelp.directory) {
                     Label("Find a free helpline in your country", systemImage: "globe")
                         .font(Typography.subtext)
-                        .foregroundStyle(photoTheme == nil ? MindStyle.accent : MindStyle.light)
+                        .foregroundStyle(photoTheme.map { $0.light ? MindStyle.deep : MindStyle.light } ?? MindStyle.accent)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
             }

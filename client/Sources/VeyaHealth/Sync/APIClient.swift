@@ -34,7 +34,8 @@ struct APIError: LocalizedError {
             error.code = object["code"] as? String
             error.canMerge = object["can_merge"] as? Bool ?? false
         } else if let first = (detail as? [JSON])?.first, let text = first["msg"] as? String, !text.isEmpty {
-            error.message = text
+            // The server's field checks are written for developers ("String should have at most 2000 characters").
+            error.message = text.contains("at most") ? "That\u{2019}s too long to send. Try a shorter message." : text
         }
         if status >= 500, let requestID {
             error.message += " (ref \(requestID.prefix(8)))"
@@ -224,38 +225,54 @@ final class APIClient {
         return request
     }
 
-    /// Until when the server asked for a pause (`Retry-After` on a 429 or 503): nothing is sent before then.
-    private var quietUntil: Date?
+    /// Until when the server asked for a pause (`Retry-After` on a 429 or 503), by part of the API ("v1/care",
+    /// "v1/documents"): a limit reached on one never holds up the others (sync, refreshing the session). A 503 for
+    /// the whole server (database or queue down) is kept under "". Never longer than `longestQuiet`, whatever the server asked.
+    private var quietUntil: [String: Date] = [:]
     /// The longest pause waited out in place; a longer one fails the request (sync tries again later).
     private static let longestWait: TimeInterval = 10
+    private static let longestQuiet: TimeInterval = 60
+
+    /// The part of the API a request is for: its path's first two parts.
+    private static func area(_ request: URLRequest) -> String {
+        (request.url?.path ?? "").split(separator: "/").prefix(2).joined(separator: "/")
+    }
 
     /// Sends it, honouring the server's `Retry-After`: a short pause is waited out and the request sent once more;
-    /// during a long one, requests fail at once instead of hammering the server.
+    /// during a long one, requests to that part of the API fail at once instead of hammering the server.
     private func fetch(_ request: URLRequest) async throws -> (data: Data, status: Int) {
-        try await waitIfAsked()
+        let area = Self.area(request)
+        try await waitIfAsked(area)
         do {
             return try await fetchOnce(request)
         } catch let error as APIError where error.status == 429 || error.status == 503 {
             let wait = error.retryAfter ?? (error.status == 429 ? 10 : 5)
-            quietUntil = Date.now.addingTimeInterval(wait)
+            // Only the server's own outage (database or queue down: a 503 with Retry-After 30) holds up every part;
+            // Care+ switched off, or sign-in keys out of reach, is a 503 for that part alone.
+            let key = error.status == 503 && (error.retryAfter ?? 0) >= 30 ? "" : area
+            let until = Date.now.addingTimeInterval(min(wait, Self.longestQuiet))
+            quietUntil[key] = until
             guard wait <= Self.longestWait else { throw error }
             try await Task.sleep(for: .seconds(wait))
-            quietUntil = nil
+            // Unless another request has since been asked for a longer pause.
+            if quietUntil[key] == until { quietUntil[key] = nil }
             return try await fetchOnce(request)
         }
     }
 
-    private func waitIfAsked() async throws {
-        guard let until = quietUntil else { return }
-        let left = until.timeIntervalSinceNow
-        guard left > 0 else {
-            quietUntil = nil
-            return
+    private func waitIfAsked(_ area: String) async throws {
+        for key in ["", area] {
+            guard let until = quietUntil[key] else { continue }
+            let left = until.timeIntervalSinceNow
+            guard left > 0 else {
+                quietUntil[key] = nil
+                continue
+            }
+            guard left <= Self.longestWait else {
+                throw APIError(status: 429, message: "Veya Health is busy right now. Try again in a moment.", retryAfter: left)
+            }
+            try await Task.sleep(for: .seconds(left))
         }
-        guard left <= Self.longestWait else {
-            throw APIError(status: 429, message: "Veya Health is busy right now. Try again in a moment.", retryAfter: left)
-        }
-        try await Task.sleep(for: .seconds(left))
     }
 
     /// `Retry-After` as seconds: a number, or an HTTP date. Pure, for the tests.
@@ -505,7 +522,9 @@ enum PendingSignOuts {
         guard !list.isEmpty, let data = try? JSONEncoder().encode(list) else { return }
         var item = query
         item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        // This iPhone only: a new iPhone set up from a backup signs in afresh, instead of bringing a stale session
+        // whose first use would end the sign-in on both phones.
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         SecItemAdd(item as CFDictionary, nil)
     }
 }
@@ -534,7 +553,9 @@ private enum SessionStore {
         guard let session, let data = try? JSONEncoder().encode(session) else { return }
         var item = query
         item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        // This iPhone only: a new iPhone set up from a backup signs in afresh, instead of bringing a stale session
+        // whose first use would end the sign-in on both phones.
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         SecItemAdd(item as CFDictionary, nil)
     }
 }

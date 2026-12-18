@@ -4,7 +4,8 @@ dropped connection can't apply a write twice. Keys live 24 hours, per signed-in 
 The key is claimed before the write runs (status 0), so two copies arriving together can't both run: the second
 gets 409 (Retry-After 5) until the first is done. A 5xx, a streamed reply or a dropped connection frees the key, so
 a retry runs again. A key left claimed by a server that stopped mid-request is taken over by a retry after 5
-minutes. Stored replies are encrypted: some hold health data.
+minutes. A 429 or a 408 frees the key too, so a write turned away by a rate limit runs when it's sent again. Stored
+replies are encrypted: some hold health data.
 
 A sync push is left alone even when it carries a key (the app sends one): it's safe to repeat by itself, since each
 record is written only if it's at least as new as the stored copy, so keeping its reply would cost two commits and an
@@ -112,7 +113,9 @@ async def idempotency(request: Request, call_next: Callable[[Request], Awaitable
             await free()
             raise
         content_type = response.headers.get("content-type", "")
-        if response.status_code >= 500 or "text/event-stream" in content_type:
+        # A reply that only says "not now" (a server fault, too many requests, a timeout) frees the key: the same
+        # write sent again later must run, not get "too many requests" back for a day.
+        if response.status_code >= 500 or response.status_code in (408, 429) or "text/event-stream" in content_type:
             await free()
             return response
         body = b"".join([chunk async for chunk in response.body_iterator])  # type: ignore[attr-defined]

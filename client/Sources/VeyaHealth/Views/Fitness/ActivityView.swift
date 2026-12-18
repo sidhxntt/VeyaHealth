@@ -37,7 +37,7 @@ struct ActivityView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Eyebrow("Activity", color: photoTheme?.tone ?? FitnessStyle.deep)
-                    SplitHeading(watchConnected ? "\((FitnessActivity.stepsToday ?? 0).formatted()) steps\n\(ready.title)" : "Activity\nConnect your watch")
+                    SplitHeading(watchConnected ? "\(FitnessActivity.stepsToday.map { "\($0.formatted()) steps" } ?? "No steps read yet")\n\(ready.title)" : "Activity\nConnect your watch")
                         .padding(.top, 6)
 
                     if watchConnected {
@@ -84,7 +84,7 @@ struct ActivityView: View {
         }
         .skyBackground(.workouts)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .enableInjection()
     }
 
@@ -142,7 +142,7 @@ struct ActivityView: View {
     }
 
     private func weekSteps(_ steps: [Int]) -> some View {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let today = calendar.startOfDay(for: .now)
         let days = steps.enumerated().map { index, value in
             (day: calendar.date(byAdding: .day, value: index - (steps.count - 1), to: today) ?? today, steps: value)

@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from app.db import SessionLocal
 from app.models import Document, Record
 from app.seed import days as day_keys
-from app.seed import fitness, metrics
+from app.seed import fitness, metrics, pages
 from app.seed.__main__ import DATA, seed, shift, wipe
 from tests.conftest import bearer
 
@@ -88,6 +88,30 @@ def test_daily_numbers_match_the_app() -> None:
     # The values the app's old on-device generator gave for these dates.
     assert metrics.day_values(date(2026, 11, 17)) == {"sleep": 7.0, "steps": 9120.0, "restingHeartRate": 59.0}
     assert metrics.day_values(date(2025, 1, 1)) == {"sleep": 6.25, "steps": 6530.0, "restingHeartRate": 62.0}
+
+
+def test_todays_detail_agrees_with_the_daily_numbers() -> None:
+    # Daily Metrics reads the detail; Home and Today at a glance read the day. They said different things (18 Dec).
+    day = date(2026, 12, 18)
+    detail = metrics.today_detail(day)
+    values = metrics.day_values(day)
+    assert detail["sleep"]["totalMinutes"] == values["sleep"] * 60
+    assert sum(s["minutes"] for s in detail["stageShares"] if s["name"] != "Awake") == detail["sleep"]["totalMinutes"]
+    assert detail["nights"][-1]["hours"] == values["sleep"]
+    assert detail["nights"][0]["hours"] == metrics.day_values(date(2026, 12, 12))["sleep"]
+    assert detail["weekSteps"][-1] == values["steps"]
+    assert sum(detail["hourlySteps"]) == values["steps"]
+    resting = next(v for v in detail["vitalTrends"] if v["name"] == "Resting heart rate")
+    assert resting["value"] == str(int(values["restingHeartRate"]))
+    assert resting["week"][-1] == values["restingHeartRate"]
+    bars = {goal["name"].replace("\n", " "): goal["progress"] for goal in detail["activity"]}
+    rings = {ring["name"]: round(ring["value"] / ring["goal"], 2) for ring in detail["activityRings"]}
+    assert bars["Exercise time"] == rings["Exercise"]
+    assert bars["Active energy"] == rings["Move"]
+    assert bars["Stand hours"] == rings["Stand"]
+    # The template itself is left as it was.
+    assert metrics.TODAY["sleep"]["totalMinutes"] == 462
+    assert metrics.TODAY["weekSteps"][-1] == 10148
 
 
 async def test_seed_gives_the_demo_account_everything(client: AsyncClient) -> None:
@@ -201,6 +225,16 @@ def test_fitness_profile_keeps_what_is_there() -> None:
     assert details["diet"] == "vegan" and details["fitnessOn"] is True and details["fitnessGoal"] == "loseFat"
     assert "diet.plan" in fitness.settings({}, date(2026, 11, 29))
     assert fitness.settings({"diet.plan": "{}"}, date(2026, 11, 29))["diet.plan"] == "{}"
+    # A missing weight, or the flat one an earlier seed filled in, is the latest weigh-in's (18 Dec: 78.2 beside 78.7).
+    latest = fitness.weights(date(2026, 11, 29))[-1][2]["kg"]
+    assert fitness.profile({}, date(2026, 11, 29))["profile.weightKg"] == latest
+    assert fitness.profile({"profile.weightKg": fitness.END_KG}, date(2026, 11, 29))["profile.weightKg"] == latest
+
+
+def test_a_page_fits_its_columns_and_has_no_missing_glyph() -> None:
+    # The Amoxicillin prescription: its dose ran into the Duration column and "×" drew as a box (18 Dec).
+    text = "Dr. Ananya Rao · ENT\nAmoxicillin 500 mg\nMedicine  Dose  Duration\nAmoxicillin 500 mg  1 capsule, 3× a day after food  5 days"
+    assert pages.render("prescription", text, "Sid", datetime(2026, 12, 6, tzinfo=UTC))[:2] == b"\xff\xd8"
 
 
 async def test_seeding_fills_in_an_account_that_signed_in_first(client: AsyncClient) -> None:

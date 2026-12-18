@@ -277,7 +277,8 @@ extension DietPlanKind {
               c("pick:tofu-firm", "tofu bhurji", .g, 120, step: 20)],
              [c("pick:bread-whole-wheat", "whole-wheat toast", .slice, 2), roti], [greek, soyMilk]]
         case (.protein, .midMorning):
-            [[c("pick:whey-protein", "a whey shake", .scoop, 1, tags: [.dairy]), soyMilk, c("pick:chickpeas-boiled", "boiled chana", .g, 100, step: 25)],
+            // Food, never a protein powder or other supplement (7 Dec).
+            [[greek, soyMilk, c("pick:chickpeas-boiled", "boiled chana", .g, 100, step: 25)],
              [banana, apple]]
         case (.protein, .lunch):
             [[roti, brownRice],
@@ -373,6 +374,8 @@ struct DietDayState: Codable, Hashable, Sendable {
 
     static var today: String {
         let f = DateFormatter()
+        f.calendar = Day.calendar
+        f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd"
         return f.string(from: .now)
     }
@@ -434,7 +437,7 @@ struct PlannedMeal: Identifiable, Hashable {
         var parts = DateComponents()
         parts.hour = minute / 60
         parts.minute = minute % 60
-        let date = Calendar.current.date(from: parts) ?? .now
+        let date = Day.calendar.date(from: parts) ?? .now
         return date.formatted(date: .omitted, time: .shortened)
     }
 }

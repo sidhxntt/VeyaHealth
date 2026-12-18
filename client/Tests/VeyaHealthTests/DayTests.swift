@@ -17,6 +17,15 @@ struct DayTests {
     private var newYork: Calendar { calendar("America/New_York") }
     private var tokyo: Calendar { calendar("Asia/Tokyo") }
     private var auckland: Calendar { calendar("Pacific/Auckland") }
+    private var fiji: Calendar { calendar("Pacific/Fiji") }
+
+    /// A phone set to the Buddhist calendar (Thailand's default): this year is 2569 on it.
+    private var thai: Calendar {
+        var calendar = Calendar(identifier: .buddhist)
+        calendar.timeZone = TimeZone(identifier: "Asia/Bangkok")!
+        calendar.locale = Locale(identifier: "th_TH")
+        return calendar
+    }
 
     private func at(_ text: String) -> Date { ISO8601DateFormatter().date(from: text)! }
 
@@ -30,17 +39,17 @@ struct DayTests {
     @Test func aDoseLoggedInIndiaStaysOnItsDateInNewYorkAndTokyo() {
         // 9:00 on 5 Dec in India is 22:30 on 4 Dec in New York and 12:30 on 5 Dec in Tokyo.
         let taken = at("2026-12-05T03:30:00Z")
-        let key = Day.key(for: taken, calendar: india)
+        let key = Day.key(of: taken, calendar: india)
         #expect(ymd(key) == [2026, 12, 5])
         for zone in [india, newYork, tokyo, auckland] {
             // Read back anywhere, it's the same key and shows as 5 December.
-            #expect(Day.key(for: key, calendar: zone) == key)
+            #expect(Day.key(fromKey: key) == key)
             let local = Day.local(key, calendar: zone)
             #expect(zone.component(.day, from: local) == 5)
             #expect(zone.startOfDay(for: local) == local)
         }
         // The instant itself falls on 4 December in New York: the key, not the instant, decides the day.
-        #expect(ymd(Day.key(for: taken, calendar: newYork)) == [2026, 12, 4])
+        #expect(ymd(Day.key(of: taken, calendar: newYork)) == [2026, 12, 4])
     }
 
     @Test func keysAreNoonUTCAndCountDaysExactly() {
@@ -51,7 +60,6 @@ struct DayTests {
         #expect(Day.distance(from: Day.key(year: 2026, month: 2, day: 27), to: Day.key(year: 2026, month: 3, day: 2)) == 3)
         // 5 Dec 2026 is a Saturday.
         #expect(Day.weekday(key) == 7)
-        #expect(Day.shown(key, calendar: tokyo) == Day.local(key, calendar: tokyo))
     }
 
     // MARK: Daylight saving
@@ -166,7 +174,7 @@ struct DayTests {
         for offset in -2...0 {
             let parts = Day.components(Day.adding(offset, to: today))
             let lateEvening = india.date(from: DateComponents(year: parts.year, month: parts.month, day: parts.day, hour: 23))!
-            let log = ChallengeLog(date: Day.key(for: lateEvening, calendar: india), kept: true)
+            let log = ChallengeLog(date: Day.key(of: lateEvening, calendar: india), kept: true)
             context.insert(log)
             log.challenge = challenge
         }
@@ -227,6 +235,118 @@ struct DayTests {
         #expect(medication.isDue(on: Day.key(year: 2026, month: 3, day: 8)))
         #expect(medication.isDue(on: Day.key(year: 2026, month: 3, day: 10)))
         // An instant counts on its local date: 21:00 on the 7th in New York is still the 7th there.
-        #expect(!medication.isDue(on: Day.key(for: newYork.date(from: DateComponents(year: 2026, month: 3, day: 7, hour: 21))!, calendar: newYork)))
+        #expect(!medication.isDue(on: Day.key(of: newYork.date(from: DateComponents(year: 2026, month: 3, day: 7, hour: 21))!, calendar: newYork)))
+    }
+
+    // MARK: Phones on another calendar
+
+    @Test func dayMathsIsGregorianWhateverCalendarThePhoneShows() {
+        #expect(Day.calendar.identifier == .gregorian)
+        #expect(Day.calendar.timeZone == TimeZone.current)
+        let gregorian = Day.calendar(like: thai)
+        #expect(gregorian.identifier == .gregorian)
+        #expect(gregorian.timeZone == thai.timeZone)
+        #expect(gregorian.firstWeekday == thai.firstWeekday)
+
+        // 9:00 on Monday 7 December 2026 in Bangkok, which the phone calls 2569.
+        let monday = at("2026-12-07T02:00:00Z")
+        #expect(thai.component(.year, from: monday) == 2569)
+        let key = Day.key(of: monday, calendar: thai)
+        #expect(key == Day.key(year: 2026, month: 12, day: 7))
+        #expect(key == Day.key(of: monday, calendar: calendar("Asia/Bangkok")))
+        #expect(Day.weekday(key) == 2)
+        #expect(MedicationReminders.dayCode(key) == "20261207")
+        // Back to the phone: local midnight of that date, and a dose time on it.
+        let midnight = Day.local(key, calendar: thai)
+        #expect(midnight == at("2026-12-06T17:00:00Z"))
+        #expect(Day.key(of: midnight, calendar: thai) == key)
+        #expect(Day.time(8 * 60, on: key, calendar: thai) == at("2026-12-07T01:00:00Z"))
+        #expect(DosePoint(monday, calendar: thai) == DosePoint(day: key, minute: 9 * 60))
+        var japanese = Calendar(identifier: .japanese)
+        japanese.timeZone = TimeZone(identifier: "Asia/Bangkok")!
+        #expect(Day.key(of: monday, calendar: japanese) == key)
+    }
+
+    @Test func aMondayMedicineIsDueOnMondaysOnABuddhistPhone() {
+        var draft = MedicationDraft()
+        draft.name = "Test"
+        draft.schedule = .specificDays
+        draft.weekdays = [2]
+        draft.times = [8 * 60]
+        draft.reminders = true
+        let medication = Medication(draft: draft, startDate: Day.key(year: 2026, month: 11, day: 30))
+        let mondayMorning = thai.date(from: DateComponents(year: 2569, month: 12, day: 7, hour: 9))!
+        let monday = Day.key(of: mondayMorning, calendar: thai)
+        #expect(Day.components(monday).year == 2026)
+        #expect(medication.isDue(on: monday))
+        #expect(!medication.isDue(on: Day.adding(1, to: monday)))
+        #expect(!medication.isDue(on: Day.adding(-1, to: monday)))
+        #expect(medication.isDue(on: Day.adding(7, to: monday)))
+        let plan = MedicationReminders.plan([medication], now: mondayMorning.addingTimeInterval(-86_400), early: 0, budget: 58, calendar: thai)
+        let first = plan.first { $0.kind == .dose }
+        #expect(first?.day == "20261207")
+        #expect(first?.fire == at("2026-12-07T01:00:00Z"))
+    }
+
+    // MARK: UTC+12 and east
+
+    @Test func localMidnightInUTCPlus12IsKeyedToItsOwnDate() {
+        let fifth = Day.key(year: 2026, month: 7, day: 5)
+        let fourth = Day.key(year: 2026, month: 7, day: 4)
+        for zone in [auckland, fiji] {
+            // Midnight starting 5 July (New Zealand winter, Fiji all year) is noon UTC on the 4th: a key's form.
+            let midnight = zone.date(from: DateComponents(year: 2026, month: 7, day: 5))!
+            #expect(midnight == at("2026-07-04T12:00:00Z"))
+            #expect(Day.isKey(midnight))
+            #expect(Day.key(of: midnight, calendar: zone) == fifth)
+            #expect(DosePoint(midnight, calendar: zone) == DosePoint(day: fifth, minute: 0))
+            let eight = Day.time(8 * 60, on: Day.key(of: midnight, calendar: zone), calendar: zone)
+            let parts = zone.dateComponents([.day, .hour], from: eight)
+            #expect([parts.day, parts.hour] == [5, 8])
+            // The key of the 4th stays the 4th there.
+            #expect(Day.key(fromKey: fourth) == fourth)
+            #expect(Day.local(fourth, calendar: zone) == zone.date(from: DateComponents(year: 2026, month: 7, day: 4))!)
+        }
+    }
+
+    @Test func normalizeNeverMovesAKeyInUTCPlus12() {
+        let fourth = Day.key(year: 2026, month: 7, day: 4)
+        for zone in [auckland, fiji] {
+            #expect(Day.normalize(fourth, calendar: zone) == fourth)
+            let raw: JSON = ["day": WireDate.string(fourth)]
+            #expect(Day.normalize(record: raw, kind: SyncKind.doseLog.rawValue, calendar: zone)["day"] as? String == WireDate.string(fourth))
+            let food: JSON = ["day": WireDate.string(fourth)]
+            #expect(Day.normalize(record: food, kind: SyncKind.foodEntry.rawValue, calendar: zone)["day"] as? String == WireDate.string(fourth))
+        }
+    }
+
+    @Test func oldStampsFromUTCPlus13And14ConvertToTheirDate() {
+        let fifth = Day.key(year: 2026, month: 7, day: 5)
+        for (zone, utc) in [("Pacific/Tongatapu", "2026-07-04T11:00:00Z"), ("Pacific/Kiritimati", "2026-07-04T10:00:00Z")] {
+            let midnight = at(utc)
+            #expect(calendar(zone).startOfDay(for: midnight) == midnight)
+            #expect(Day.normalize(midnight, calendar: calendar(zone)) == fifth)
+            // Read on the person's other phone in New Zealand: midnight in the far east too.
+            #expect(Day.normalize(midnight, calendar: auckland) == fifth)
+        }
+        // Read anywhere else, 10:00 UTC is still midnight in Hawaii, as before.
+        #expect(Day.normalize(at("2026-07-05T10:00:00Z"), calendar: india) == fifth)
+    }
+
+    @Test func theOneTimeMigrationReadsAnAucklandMidnightAsItsDate() throws {
+        let defaults = UserDefaults.standard
+        let wasDone = defaults.object(forKey: DayMigration.doneKey)
+        defer { defaults.set(wasDone, forKey: DayMigration.doneKey) }
+        let container = try ModelContainer(for: Schema(ModelStore.models), configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = container.mainContext
+        let dose = DoseLog(day: Day.today, minute: 480, takenAt: nil, skipped: false)
+        context.insert(dose)
+        // Written by an older version in Auckland: local midnight starting 5 July, noon UTC on the 4th.
+        dose.day = auckland.date(from: DateComponents(year: 2026, month: 7, day: 5))!
+        #expect(DayMigration.run(in: context, calendar: auckland, force: true) == 1)
+        #expect(dose.day == Day.key(year: 2026, month: 7, day: 5))
+        // Done once: it never runs again by itself.
+        #expect(DayMigration.run(in: context, calendar: auckland) == 0)
+        #expect(dose.day == Day.key(year: 2026, month: 7, day: 5))
     }
 }

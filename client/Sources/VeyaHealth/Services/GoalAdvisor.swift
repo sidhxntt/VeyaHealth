@@ -25,7 +25,9 @@ enum GoalAdvisor {
                     goals or checks the user can track. Each one is a single short sentence, at most 14 words, \
                     specific and measurable. Goals are targets ("Sleep at least 7 hours on 5 nights per week."). \
                     Checks are alerts or reminders ("Alert me if I sleep less than 6 hours for 2 nights in a row."). \
-                    Keep them general wellness: never suggest changing medicines or doses, and for lab results \
+                    Keep them general wellness: never suggest changing medicines or doses, never a goal or check to \
+                    take or try a medicine, supplement, vitamin or remedy (a reminder only for a medicine already in \
+                    their records), and for lab results \
                     focus on tracking and retesting as agreed with their doctor. For workout plans, keep progress \
                     gradual and realistic: no crash diets, extreme calorie targets or rapid weight change, and if \
                     their notes mention pain, heart trouble or other conditions, include checking with a doctor \
@@ -45,7 +47,7 @@ enum GoalAdvisor {
                 let response = try await session.respond(to: prompt, generating: GoalSuggestionsOutput.self)
                 let items = response.content.items
                     .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .filter { !$0.isEmpty }
+                    .filter { !$0.isEmpty && !CareSafety.suggestsAProduct($0) }
                 return items.isEmpty ? nil : Array(items.prefix(6))
             } catch {
                 return nil
@@ -73,7 +75,8 @@ extension GoalAdvisor {
                     You are Care+, a careful health assistant in the Veya Health app. Suggest daily habit challenges \
                     the user could keep every day for a few weeks, each a short title of 2 to 5 words in title case \
                     ("No Sugary Drinks", "Walk After Dinner"). Fit them to the user's health profile where it helps. \
-                    Keep them general wellness: nothing about changing medicines, no extreme diets or fasting. \
+                    Keep them general wellness: nothing about changing medicines, never a medicine, supplement, \
+                    vitamin or remedy to take or try, no extreme diets or fasting. \
                     Don't repeat the ideas already suggested. \
                     \(CareSafety.profileRule)
                     """)
@@ -85,7 +88,7 @@ extension GoalAdvisor {
                 let response = try await session.respond(to: prompt, generating: ChallengeIdeasOutput.self)
                 let items = response.content.items
                     .map { $0.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)) }
-                    .filter { !$0.isEmpty && $0.count <= 32 }
+                    .filter { !$0.isEmpty && $0.count <= 32 && !CareSafety.suggestsAProduct($0) }
                 return items.isEmpty ? nil : Array(items.prefix(4))
             } catch {
                 return nil

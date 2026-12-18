@@ -467,7 +467,14 @@ struct CardDeck<Item, Card: View, Info: View, Panel: View>: View {
                 }
                 let still = hypot(value.translation.width, value.translation.height) <= 6
                 if isOpen {
-                    if still { close() }
+                    if still {
+                        // On the lifted card: what its pill does (on a phone the pill is below the fold, and a second
+                        // tap on the card used to put it back, 18 Dec). Anywhere else puts it back, as before.
+                        let lifted = openPose(openIndex, size: size)
+                        let onCard = abs(Double(value.location.x) - Double(size.width) / 2) <= Self.cardW * lifted.scale / 2
+                            && abs(Double(value.location.y) - lifted.y) <= lifted.h * lifted.scale / 2
+                        if onCard { pickFront() } else { close() }
+                    }
                     return
                 }
                 if still {

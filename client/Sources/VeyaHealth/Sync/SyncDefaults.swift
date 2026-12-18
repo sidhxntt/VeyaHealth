@@ -22,7 +22,13 @@ enum SyncDefaults {
         ["onboarding.done", ProfileKeys.watchConnected, NotificationPrefs.earlyKey, NotificationPrefs.morningMinuteKey, NotificationPrefs.soundKey,
          MoodBoosters.key, FoodFavourites.key, DietSettings.key, DietDayState.key, "healthCard.finish", "checks.dismissed",
          // Fired checks sync, so a check that went off on one phone doesn't alert again on the other.
-         "checks.fired"] + NotificationPrefs.Kind.allCases.map(\.key)
+         "checks.fired",
+         // 7 Dec: the cards hidden on My Health and My Fitness and their switch, interface sounds and the daily goals,
+         // so they follow the account to another iPhone and go with it on sign-out.
+         HiddenCards.myHealthKey, HiddenCards.myFitnessKey, HiddenCards.editingKey, AppSounds.key, DailyGoals.stepsKey, DailyGoals.waterKey]
+        // 7 Dec: how much each drink's glass on Water holds.
+        + DrinkLimits.keys
+            + NotificationPrefs.Kind.allCases.map(\.key)
     }
 
     /// Worked out again from the records, so they go when the records do.

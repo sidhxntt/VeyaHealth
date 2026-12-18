@@ -15,10 +15,17 @@ extension ModelStore {
     ]
 
     /// The container, with day stamps from before day keys converted (see `Day`): a reminder's action can come
-    /// before any window.
-    static let shared: ModelContainer = {
+    /// before any window. Asked each time, as a launch that ran from memory moves onto the store's file once it can
+    /// be read (`reopen`).
+    static var shared: ModelContainer {
         let store = ModelStore.container(for: models)
-        DayMigration.run(in: store.mainContext)
+        if migrated !== store {
+            migrated = store
+            DayMigration.run(in: store.mainContext)
+        }
         return store
-    }()
+    }
+
+    /// The container `shared` last converted.
+    private static var migrated: ModelContainer?
 }

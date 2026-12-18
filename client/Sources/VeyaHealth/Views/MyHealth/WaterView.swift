@@ -39,16 +39,9 @@ enum Drink: String, CaseIterable, Identifiable, Codable, Sendable {
         }
     }
 
-    /// What a small glass holds, in ml: a fair day's share of that drink.
-    var cap: Double {
-        switch self {
-        case .water: 1600
-        case .tea: 600
-        case .coffee: 400
-        case .juice: 400
-        case .milk: 400
-        }
-    }
+    /// What a small glass holds, in ml: a fair day's share of that drink. Set in Profile › Daily goals › Glass
+    /// sizes (`DrinkLimits`); water 1.6 L, tea 600 ml, the others 400 ml unless changed.
+    var cap: Double { DrinkLimits.cap(self) }
 }
 
 /// One drink logged (or moved, as a minus and a plus): its day, its minute, which drink and how much.
@@ -73,13 +66,13 @@ enum WaterLog {
 
     static func isPastCaution(total: Double) -> Bool { total > dailyCaution }
 
-    /// The day's aim, 2.4 L (the Water screen's pace line and My Health's Water card).
-    static let goal: Double = 2400
+    /// The day's aim, 2.4 L unless changed in Features › Daily goals (the Water screen's pace line and My Health's Water card).
+    static var goal: Double { DailyGoals.waterMl } // Features › Daily goals (7 Dec); 2.4 L by default
 
     static let cautionText = " · that's a lot; unless your doctor advised it, there's no need for more"
 
     static func dayKey(_ date: Date = .now) -> String {
-        let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        let c = Day.calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 
@@ -104,13 +97,13 @@ extension WaterLog {
 
     /// Keeps the last 14 days of entries.
     static func encodeEntries(_ entries: [WaterEntry]) -> String {
-        let cutoff = dayKey(Calendar.current.date(byAdding: .day, value: -14, to: .now) ?? .now)
+        let cutoff = dayKey(Day.calendar.date(byAdding: .day, value: -14, to: .now) ?? .now)
         let kept = entries.filter { $0.day >= cutoff }
         return (try? String(data: JSONEncoder().encode(kept), encoding: .utf8)) ?? "[]"
     }
 
     static func minuteNow() -> Int {
-        let c = Calendar.current.dateComponents([.hour, .minute], from: .now)
+        let c = Day.calendar.dateComponents([.hour, .minute], from: .now)
         return (c.hour ?? 0) * 60 + (c.minute ?? 0)
     }
 
@@ -155,7 +148,7 @@ private enum Pocket {
     /// The waking day the even-pace line spreads the goal over: 7 AM to 10 PM.
     static let wake: Int = 7 * 60
     static let sleep: Int = 22 * 60
-    static let goal: Double = WaterLog.goal
+    static var goal: Double { WaterLog.goal }
 
     /// A small glass's cavity, in its own coordinates (0,0 at its middle), as a polygon, so the liquid in a
     /// tilted glass can be cut to its true volume.
@@ -697,7 +690,7 @@ struct WaterView: View {
         .ignoresSafeArea()
         .skyBackground(.metrics, entrance: .none)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .onAppear {
             sim.reduced = reduced
             sim.load(migrated())
@@ -917,10 +910,14 @@ struct WaterView: View {
         if WaterLog.isPastCaution(total: total) {
             lineText(bold: "Over 5 L today", rest: WaterLog.cautionText)
         } else if total >= Pocket.goal {
-            lineText(bold: "Goal reached", rest: total > Pocket.goal + 1 ? " · \(Self.ml(total - Pocket.goal)) ml over" : " · 2.4 L today")
+            lineText(bold: "Goal reached", rest: total > Pocket.goal + 1 ? " · \(Self.ml(total - Pocket.goal)) ml over" : " · \(ProfileView.litres(Pocket.goal)) today")
+        } else if minute >= Pocket.sleep - 30 || (Pocket.goal - total) / hoursLeft > 1000 {
+            // Past the day's end, or more left than is sensible to drink by then: never an hourly figure
+            // (at 11 PM it read "4,800 ml an hour to reach 2.4 L by 10 PM", 18 Dec).
+            lineText(bold: "\(Self.ml(Pocket.goal - total)) ml short", rest: " of \(ProfileView.litres(Pocket.goal)) today · sip, there's no need to catch it all up")
         } else {
             let perHour = (Pocket.goal - total) / hoursLeft
-            lineText(bold: "\(Self.ml(perHour)) ml", rest: " an hour to reach 2.4 L by 10 PM · \(Self.ml(abs(ahead))) ml \(ahead >= 0 ? "ahead" : "behind")")
+            lineText(bold: "\(Self.ml(perHour)) ml", rest: " an hour to reach \(ProfileView.litres(Pocket.goal)) by 10 PM · \(Self.ml(abs(ahead))) ml \(ahead >= 0 ? "ahead" : "behind")")
         }
     }
 
@@ -1206,7 +1203,8 @@ struct WaterView: View {
             p.addLine(to: CGPoint(x: 282, y: py))
         }, with: .color(ink.opacity(inside ? 0.75 : 0.3)), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [1, 6]))
         c.draw(Text("even pace").font(Typography.caption).foregroundStyle(ink.opacity(inside ? 0.85 : 0.42)),
-               at: CGPoint(x: 97, y: py + 9), anchor: .leading)
+               // In from the glass's rounded side, which cut its first letter (18 Dec).
+               at: CGPoint(x: 112, y: py + 9), anchor: .leading)
     }
 
     private func drawStream(_ g: inout GraphicsContext) {
@@ -1293,7 +1291,7 @@ struct WaterView: View {
     }
 
     static func clock(_ minute: Int) -> String {
-        let date = Calendar.current.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: .now) ?? .now
+        let date = Day.calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: .now) ?? .now
         return date.formatted(date: .omitted, time: .shortened)
     }
 }

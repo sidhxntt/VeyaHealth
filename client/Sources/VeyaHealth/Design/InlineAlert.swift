@@ -122,7 +122,9 @@ struct ToastHost: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .padding(.top, 6)
+            // Under the row with the back arrow and the top buttons, not over it: for the seconds it showed, there
+            // was no way back (18 Dec).
+            .padding(.top, 52)
         }
         .onChange(of: toasts.queue.map(\.id)) { arrived() }
         .onChange(of: shown == nil) { _, none in
@@ -466,22 +468,29 @@ extension View {
     /// In place of `.disabled(!ready)`: while something's missing (`what` isn't nil) the control doesn't act,
     /// and a tap on it says what's missing in a toast (amber), with a warning haptic. Its own look (dimmed)
     /// stays the screen's.
+    ///
+    /// The catcher over the control is always there and switched on and off, never added and removed: a view
+    /// being removed inside an animation (picking the first area, with the deck's spring) can still take taps
+    /// until the animation settles, so the first tap once everything's filled in used to say "Something's
+    /// missing" and only the second went through. Switching it is immediate, whatever's animating.
     func missingInput(_ what: String?) -> some View {
         self
             .allowsHitTesting(what == nil)
             .overlay {
-                if let what {
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            UINotificationFeedbackGenerator().notificationOccurred(.warning)
-                            Toasts.shared.missing(what)
-                        }
-                        .accessibilityElement()
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityLabel("Something's missing")
-                        .accessibilityHint(what)
-                }
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        guard let what else { return }
+                        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                        Toasts.shared.missing(what)
+                    }
+                    .allowsHitTesting(what != nil)
+                    .accessibilityElement()
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel("Something's missing")
+                    .accessibilityHint(what ?? "")
+                    .accessibilityHidden(what == nil)
+                    .transaction { $0.animation = nil }
             }
     }
 }

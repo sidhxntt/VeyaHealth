@@ -39,18 +39,34 @@ enum HealthCondition: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// The date of birth, kept under `ProfileKeys.birthday` as seconds since 1970. "Not set" is
-/// the key being absent: anyone born before 1970 has a negative number, which is a real date.
-/// Older builds read anything at or below zero as unset; a stored exact 0 is the only value
-/// still read that way, since nothing ever saved it on purpose. See DESIGN.md › Profile & Settings.
+/// The date of birth, kept under `ProfileKeys.birthday` as a number (seconds since 1970: the views
+/// read it through `@AppStorage` as a `Double`, it syncs in the profile record, and older versions
+/// read it as an instant). "Not set" is the key being absent: anyone born before 1970 has a
+/// negative number, which is a real date. Older builds read anything at or below zero as unset; a
+/// stored exact 0 is the only value still read that way, since nothing ever saved it on purpose.
+///
+/// A date of birth is a calendar date, not an instant: it's the same day in every time zone. It's
+/// stored as 10:00:00.5 UTC of that date (`Day.key` plus `offset`). The half second marks the form:
+/// no older version ever saved a fraction of a second, so it's never a guess. An older version reads
+/// it as an instant, which falls on the right date from UTC−10 to UTC+13:59 (Hawaii to New Zealand
+/// in summer and Tonga); noon UTC, a day key, would show the next day from UTC+12 east.
+///
+/// Older versions stored the instant itself: local midnight or noon (onboarding) where it was
+/// entered. Those are read as that date (`legacyKey`) and rewritten in the new form once, at launch
+/// (`convertStored`). Everyone reads through `date` / `stored` (or `key` for the date as a key).
+/// See DESIGN.md › Profile & Settings.
 enum Birthday {
     /// The youngest age the app is for. Under it, onboarding stops (see OnboardingView).
     static let minimumAge = 18
     /// The oldest date the pickers offer.
-    static let earliest: Date = Calendar.current.date(from: DateComponents(year: 1900, month: 1, day: 1)) ?? .distantPast
+    static let earliest: Date = Day.calendar.date(from: DateComponents(year: 1900, month: 1, day: 1)) ?? .distantPast
 
-    /// The stored date, or nil when there's none.
-    static func date(_ stored: Any?) -> Date? {
+    /// How far the stored number sits from the date's key (noon UTC): to 10:00:00.5 UTC.
+    static let offset: TimeInterval = -2 * 3600 + 0.5
+
+    /// The stored number, whatever form it came in (a number, or text from an old sync), or nil when
+    /// there's none.
+    private static func seconds(_ stored: Any?) -> Double? {
         let seconds: Double
         switch stored {
         case let number as NSNumber: seconds = number.doubleValue
@@ -58,21 +74,87 @@ enum Birthday {
         default: return nil
         }
         guard seconds.isFinite, seconds != 0 else { return nil }
-        return Date(timeIntervalSince1970: seconds)
+        return seconds
+    }
+
+    /// Whether a stored number is in the calendar-date form: exactly a key plus `offset`.
+    static func isCalendarForm(_ seconds: Double) -> Bool {
+        let key = seconds - offset
+        guard key.isFinite, abs(key) < 1e12, key.rounded() == key else { return false }
+        let time = Int64(key) % 86_400
+        return (time + 86_400) % 86_400 == 43_200
+    }
+
+    /// The stored number for a date of birth given as its key.
+    static func value(forKey key: Date) -> Double {
+        Day.key(fromKey: key).timeIntervalSince1970.rounded() + offset
+    }
+
+    /// The date of birth as a key (noon UTC of the date), or nil when there's none.
+    static func key(_ stored: Any?, calendar: Calendar = Day.calendar) -> Date? {
+        guard let seconds = seconds(stored) else { return nil }
+        if isCalendarForm(seconds) { return Date(timeIntervalSince1970: seconds - offset) }
+        return legacyKey(Date(timeIntervalSince1970: seconds), calendar: calendar)
+    }
+
+    static func key(in defaults: UserDefaults = .standard, calendar: Calendar = Day.calendar) -> Date? {
+        key(defaults.object(forKey: ProfileKeys.birthday), calendar: calendar)
+    }
+
+    /// The date of birth as local midnight of that date here (for showing, pickers and age), or nil
+    /// when there's none.
+    static func date(_ stored: Any?, calendar: Calendar = Day.calendar) -> Date? {
+        key(stored, calendar: calendar).map { Day.local($0, calendar: calendar) }
     }
 
     static func date(in defaults: UserDefaults = .standard) -> Date? {
         date(defaults.object(forKey: ProfileKeys.birthday))
     }
 
-    /// Saves a date, or removes the key for nil.
-    static func set(_ date: Date?, in defaults: UserDefaults = .standard) {
-        if let date { defaults.set(date.timeIntervalSince1970, forKey: ProfileKeys.birthday) } else { defaults.removeObject(forKey: ProfileKeys.birthday) }
+    /// Saves the date `date` falls on here, or removes the key for nil.
+    static func set(_ date: Date?, in defaults: UserDefaults = .standard, calendar: Calendar = Day.calendar) {
+        if let date {
+            defaults.set(value(forKey: Day.key(of: date, calendar: calendar)), forKey: ProfileKeys.birthday)
+        } else {
+            defaults.removeObject(forKey: ProfileKeys.birthday)
+        }
+    }
+
+    /// An older version's instant as the date it was entered for. Local midnight or noon here is this
+    /// phone's own entry (onboarding saved noon), so that date, even when it has a key's form (midnight
+    /// in UTC+12). Exactly 10:00:00 UTC is the new form re-saved by an older version's picker (or with
+    /// its half second lost): that UTC date. Anything else goes as `Day.normalizeStored`: a key's form
+    /// is that date, and a quarter hour is midnight in the zone it was entered in (Delhi's midnight is
+    /// 18:30 UTC the day before).
+    static func legacyKey(_ instant: Date, calendar: Calendar = Day.calendar) -> Date {
+        let calendar = Day.calendar(like: calendar)
+        if calendar.startOfDay(for: instant) == instant
+            || calendar.date(bySettingHour: 12, minute: 0, second: 0, of: instant) == instant {
+            return Day.key(of: instant, calendar: calendar)
+        }
+        let seconds = instant.timeIntervalSince1970
+        if seconds.rounded() == seconds, Day.isKey(instant.addingTimeInterval(2 * 3600)) {
+            return Day.key(fromKey: instant.addingTimeInterval(2 * 3600))
+        }
+        return Day.normalizeStored(instant, calendar: calendar)
+    }
+
+    /// Rewrites an older version's value in the calendar-date form, read as it was meant on this phone.
+    /// Run at launch. A value already in the form is left alone, so it's never converted twice (and an
+    /// older value synced in later is converted at the next launch). Returns whether it changed anything.
+    @discardableResult
+    static func convertStored(in defaults: UserDefaults = .standard, calendar: Calendar = Day.calendar) -> Bool {
+        let stored = defaults.object(forKey: ProfileKeys.birthday)
+        guard let seconds = seconds(stored), !(isCalendarForm(seconds) && stored is NSNumber),
+              let key = key(stored, calendar: calendar)
+        else { return false }
+        defaults.set(value(forKey: key), forKey: ProfileKeys.birthday)
+        return true
     }
 
     /// Whole years from a date of birth to `now`.
     static func age(_ birthday: Date, now: Date = .now) -> Int {
-        Calendar.current.dateComponents([.year], from: birthday, to: now).year ?? 0
+        Day.calendar.dateComponents([.year], from: birthday, to: now).year ?? 0
     }
 
     /// The same date as a stored value, for `@AppStorage` bindings (nil clears it).
@@ -367,7 +449,13 @@ struct UserProfile: Sendable {
     }
 
     /// Under 18 by the date of birth (false when it isn't known).
-    var isMinor: Bool { (age ?? Birthday.minimumAge) < Birthday.minimumAge }
+    var isMinor: Bool { Self.isMinor(birthday: birthday) }
+
+    /// Under `Birthday.minimumAge` on `now` by this date of birth (false when there's none).
+    static func isMinor(birthday: Date?, now: Date = .now) -> Bool {
+        guard let birthday else { return false }
+        return Birthday.age(birthday, now: now) < Birthday.minimumAge
+    }
 
     var bmi: Double? {
         guard let heightCm, let weightKg, heightCm > 0 else { return nil }
@@ -445,11 +533,11 @@ struct UserProfile: Sendable {
     /// Weeks since the baby was born.
     var weeksPostpartum: Int? {
         guard isPostpartum, let born = details.babyBorn else { return nil }
-        return (Calendar.current.dateComponents([.day], from: born, to: .now).day ?? 0) / 7
+        return (Day.calendar.dateComponents([.day], from: born, to: .now).day ?? 0) / 7
     }
 
     static func clock(_ minutes: Int) -> String {
-        let date = Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: .now) ?? .now
+        let date = Day.calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: .now) ?? .now
         return date.formatted(date: .omitted, time: .shortened)
     }
 

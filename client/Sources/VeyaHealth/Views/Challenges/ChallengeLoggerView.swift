@@ -88,7 +88,7 @@ struct ChallengeLoggerView: View {
         }
         .adaptiveGround()
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .sheet(isPresented: $logging) {
             LogTodaySheet(challenge: challenge) { ended in
                 logging = false
@@ -178,7 +178,7 @@ struct ChallengeLoggerView: View {
     /// Hold to log; or today's result; or, when the challenge has ended on a
     /// slip, the Protect that can save it.
     @ViewBuilder private func action(accent: Color) -> some View {
-        let today = challenge.log(on: Day.now)
+        let today = challenge.log(on: Day.today)
         VStack(spacing: 10) {
             if challenge.outcome == .failed {
                 rescueCard
@@ -242,7 +242,7 @@ struct ChallengeLoggerView: View {
         } onPressingChanged: { pressing in
             if pressing {
                 withAnimation(.linear(duration: Self.holdDuration)) { holdProgress = 1 }
-            } else if challenge.log(on: Day.now) == nil {
+            } else if challenge.log(on: Day.today) == nil {
                 withAnimation(.easeOut(duration: 0.2)) { holdProgress = 0 }
             }
         }
@@ -296,7 +296,7 @@ struct ChallengeLoggerView: View {
                         try? context.save()
                         confetti += 1
                     }
-                    AsyncButton(label: "See result", tone: Theme.solid, ink: (photoTheme?.cream ?? Theme.ink), stretches: true, instant: true, showsLine: false, compact: true) {
+                    AsyncButton(label: "See result", tone: photoTheme.map { $0.cream.opacity(0.12) } ?? Theme.solid, ink: (photoTheme?.cream ?? Theme.ink), stretches: true, instant: true, showsLine: false, compact: true) {
                         endAsFailed()
                     }
                 }
@@ -323,7 +323,8 @@ struct ChallengeLoggerView: View {
 
     private var stats: some View {
         HStack(spacing: 10) {
-            statTile("Achieved", "\(Int((challenge.achieved * 100).rounded()))%")
+            // "Achieved 100%" on day 1 read as the challenge being done (18 Dec): it's the share of days kept so far.
+            statTile("Kept so far", "\(Int((challenge.achieved * 100).rounded()))%")
             statTile("Completed", "\(challenge.daysCompleted)/\(challenge.effectiveGoal)")
             statTile("Best", "\(challenge.bestStreak)")
         }

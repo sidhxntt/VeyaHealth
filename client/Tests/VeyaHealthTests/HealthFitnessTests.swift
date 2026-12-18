@@ -13,7 +13,7 @@ struct BirthdayTests {
         let born = date(1958, 3, 14)
         #expect(born.timeIntervalSince1970 < 0)
         let read = try #require(Birthday.date(NSNumber(value: born.timeIntervalSince1970)))
-        #expect(abs(read.timeIntervalSince(born)) < 1)
+        #expect(Calendar.current.isDate(read, inSameDayAs: born))
     }
 
     @Test func missingIsNotSet() {
@@ -35,7 +35,7 @@ struct BirthdayTests {
         let defaults = UserDefaults(suiteName: "BirthdayTests.\(UUID().uuidString)")!
         let born = date(1949, 8, 15)
         Birthday.set(born, in: defaults)
-        #expect(Birthday.date(in: defaults).map { abs($0.timeIntervalSince(born)) < 1 } == true)
+        #expect(Birthday.date(in: defaults).map { Calendar.current.isDate($0, inSameDayAs: born) } == true)
         Birthday.set(nil, in: defaults)
         #expect(defaults.object(forKey: ProfileKeys.birthday) == nil)
         #expect(Birthday.date(in: defaults) == nil)
@@ -253,6 +253,25 @@ struct MetricsFlagTests {
 
         data.forgetAppleHealth()
         #expect(data.source == .none)
+        // The samples went with Apple Health's numbers: they're asked for again from the start.
+        #expect(data.needsSamples)
+        data.samplesAsked()
+        #expect(!data.needsSamples)
+        data.clear()
+    }
+
+    @Test func aDayAheadNeverStandsInForToday() {
+        let data = MetricsData.shared
+        data.clear()
+        let ahead = Calendar.current.date(byAdding: .day, value: 50, to: .now) ?? .now
+        data.apply(kind: "metric_day", id: MetricsData.key(ahead), payload: ["sleep": 7, "steps": 10793, "restingHeartRate": 60])
+        // Only a day still to come is here (18 Dec: it showed as today's 10,793 steps on every screen).
+        #expect(data.day(.now).steps == 0)
+        #expect(data.exactDay(.now) == nil)
+        #expect(data.needsSamples)
+        data.apply(kind: "metric_day", id: MetricsData.key(.now), payload: ["sleep": 7, "steps": 5522, "restingHeartRate": 63])
+        #expect(data.day(.now).steps == 5522)
+        #expect(!data.needsSamples)
         data.clear()
     }
 
@@ -321,5 +340,182 @@ struct MetricsEmptyTests {
         #expect(!MetricsSample.hasVitals)
         #expect(MetricsSample.hasAnything)
         data.clear()
+    }
+}
+
+/// Strength sessions list only the gym set (the 23 exercises with a demo), and a plan from before it moves onto it.
+struct GymSetTests {
+    @Test func strengthSessionsUseOnlyExercisesWithADemo() {
+        for minutes in [20, 30, 45, 60] {
+            var answers = WorkoutAnswers()
+            answers.goal = .leanBulking
+            answers.days = [2, 3, 4, 5, 6, 7]
+            answers.minutes = minutes
+            let plan = WorkoutPlanner.build(answers, context: PlanContext())
+            let main = plan.sessions.filter { $0.kind == .strength }.flatMap(\.main)
+            #expect(!main.isEmpty)
+            #expect(plan.exerciseSet == WorkoutPlanner.gymSet)
+            for exercise in main {
+                #expect(ExerciseDemos.all[exercise.name.lowercased()] != nil, "\(exercise.name) has no demo")
+            }
+        }
+    }
+
+    @Test func anOlderPlanMovesOntoTheGymSetAndKeepsItsSessions() {
+        let warmup = [PlanExercise(id: "march", name: "Marching on the spot", minutes: 3)]
+        let strength = PlanSession(id: "strengthA-2", weekday: 2, kind: .strength, title: "Full body A", focus: "Legs, push and core", minutes: 30, warmup: warmup, main: [PlanExercise(id: "squat", name: "Goblet squat", sets: 3, reps: "10")], cooldown: [])
+        let cardio = PlanSession(id: "cardio-4", weekday: 4, kind: .cardio, title: "Brisk walk", focus: "Heart", minutes: 30, warmup: warmup, main: [PlanExercise(id: "walk", name: "Brisk walk", minutes: 25)], cooldown: [])
+        let old = PlanContent(title: "Old", sessions: [strength, cardio])
+        let moved = WorkoutPlanner.withGymSet(old, answers: WorkoutAnswers(), context: PlanContext())
+        #expect(moved.exerciseSet == WorkoutPlanner.gymSet)
+        #expect(moved.sessions.map(\.id) == ["strengthA-2", "cardio-4"])
+        #expect(moved.sessions[0].warmup == warmup)
+        #expect(moved.sessions[1] == cardio)
+        #expect(!moved.sessions[0].main.isEmpty)
+        #expect(moved.sessions[0].main.allSatisfy { ExerciseDemos.all[$0.name.lowercased()] != nil })
+    }
+}
+
+/// Workout splits: each split's days in order, a split that needs more strength days takes cardio days (never the
+/// one a fat-loss plan keeps) or isn't offered, the recommendation, and the body limits still deciding the moves.
+struct WorkoutSplitTests {
+    private func answers(_ goal: TrainingGoal, days: Set<Int>, level: TrainingLevel = .regular, split: WorkoutSplit? = nil) -> WorkoutAnswers {
+        var answers = WorkoutAnswers()
+        answers.goal = goal
+        answers.days = days
+        answers.level = level
+        answers.minutes = 45
+        answers.likes = [.walking]
+        answers.split = split
+        return answers
+    }
+
+    @Test func eachSplitGoesThroughItsDaysInOrder() {
+        let six: Set<Int> = [2, 3, 4, 5, 6, 7]
+        let ppl = WorkoutPlanner.build(answers(.leanBulking, days: six, split: .pushPullLegs), context: PlanContext())
+        // Lean bulking on six days has four strength days: Push, Pull, Legs, then Push again.
+        #expect(ppl.sessions.filter { $0.kind == .strength }.map(\.title) == ["Push day", "Pull day", "Legs day", "Push day"])
+        let bro = WorkoutPlanner.build(answers(.leanBulking, days: six, split: .bro), context: PlanContext())
+        // Bro split needs five: one cardio day becomes a strength day, and the plan says so.
+        #expect(bro.sessions.filter { $0.kind == .strength }.map(\.title) == ["Chest day", "Back day", "Legs day", "Shoulders day", "Arms day"])
+        #expect(bro.notes.first?.source == "Your split")
+        // The second Push day of the week isn't the first one again.
+        let pushes = ppl.sessions.filter { $0.title == "Push day" }.map { $0.main.map(\.name) }
+        #expect(pushes.count == 2 && pushes[0] != pushes[1])
+        // Every split day is made from the gym set.
+        for split in WorkoutSplit.allCases {
+            let plan = WorkoutPlanner.build(answers(.leanBulking, days: six, split: split), context: PlanContext())
+            for exercise in plan.sessions.filter({ $0.kind == .strength }).flatMap(\.main) {
+                #expect(ExerciseDemos.all[exercise.name.lowercased()] != nil, "\(exercise.name) has no demo")
+            }
+        }
+    }
+
+    @Test func aSplitThatDoesntFitIsntBuilt() {
+        // Fat loss on three days: two strength days and the one cardio day it keeps. Push / Pull / Legs can't fit.
+        let short = answers(.fatLoss, days: [2, 4, 6], split: .pushPullLegs)
+        #expect(WorkoutPlanner.fit(.pushPullLegs, answers: short, context: PlanContext()) == nil)
+        #expect(WorkoutPlanner.fit(.upperLower, answers: short, context: PlanContext()) == WorkoutPlanner.SplitFit(strengthDays: 2, fromCardio: 0))
+        // A saved split that no longer fits is built as full body.
+        let plan = WorkoutPlanner.build(short, context: PlanContext())
+        #expect(plan.sessions.filter { $0.kind == .strength }.allSatisfy { $0.title.hasPrefix("Full body") })
+        #expect(plan.sessions.contains { $0.kind == .cardio })
+    }
+
+    @Test func theRecommendationFollowsTheWeek() {
+        #expect(WorkoutPlanner.recommendedSplit(answers(.leanBulking, days: [2, 4, 6], level: .new), context: PlanContext()) == .fullBody)
+        #expect(WorkoutPlanner.recommendedSplit(answers(.leanBulking, days: [2, 3, 4, 5]), context: PlanContext()) == .pushPullLegs)
+        #expect(WorkoutPlanner.recommendedSplit(answers(.leanBulking, days: [2, 3, 4, 5, 6, 7]), context: PlanContext()) == .upperLower)
+        #expect(WorkoutPlanner.recommendedSplit(answers(.cardio, days: [2, 3, 4, 5, 6, 7]), context: PlanContext()) == .fullBody)
+        // The recommended split never takes a cardio day.
+        for goal in TrainingGoal.allCases {
+            for count in 1...6 {
+                let week = answers(goal, days: Set([2, 3, 4, 5, 6, 7].prefix(count)))
+                let fit = WorkoutPlanner.fit(WorkoutPlanner.recommendedSplit(week, context: PlanContext()), answers: week, context: PlanContext())
+                #expect(fit?.fromCardio == 0)
+            }
+        }
+    }
+
+    @Test func limitsStillDecideTheMoves() {
+        var bro = answers(.leanBulking, days: [2, 3, 4, 5, 6, 7], split: .bro)
+        bro.limits = [.shoulders]
+        let plan = WorkoutPlanner.build(bro, context: PlanContext())
+        let names = plan.sessions.filter { $0.kind == .strength }.flatMap(\.main).map(\.name)
+        for unsafe in ["Machine shoulder press", "Smith machine bench press", "Smith machine incline press", "Overhead cable triceps extension"] {
+            #expect(!names.contains(unsafe))
+        }
+        // Shoulders day keeps to shoulders (and core): fewer moves, one more set each, never a leg move.
+        let shoulders = plan.sessions.first { $0.title == "Shoulders day" }?.main ?? []
+        #expect(!shoulders.isEmpty && shoulders.allSatisfy { ($0.sets ?? 0) == 4 })
+        #expect(shoulders.allSatisfy { !Self.legMoves.contains($0.name) })
+    }
+
+    private static let legMoves: Set<String> = ["Leg press", "Leg extension", "Smith machine Romanian deadlift", "Lying leg curl",
+                                                "Hip abduction machine", "Cable glute kickback", "Seated calf raise"]
+
+    @Test func aDayOnlyTrainsItsOwnMuscles() {
+        let six: Set<Int> = [2, 3, 4, 5, 6, 7]
+        for minutes in [20, 30, 45, 60] {
+            var week = answers(.leanBulking, days: six, split: .pushPullLegs)
+            week.minutes = minutes
+            let plan = WorkoutPlanner.build(week, context: PlanContext())
+            // Push and Pull days have no leg move; Legs day has nothing else but core.
+            for session in plan.sessions where session.title == "Push day" || session.title == "Pull day" {
+                #expect(session.main.allSatisfy { !Self.legMoves.contains($0.name) }, "\(session.title) at \(minutes) min")
+            }
+            let upper = ["Smith machine bench press", "Smith machine incline press", "Pec deck", "Lat pulldown", "Seated cable row", "Machine shoulder press",
+                         "Cable lateral raise", "Reverse pec deck", "Cable biceps curl", "Cable triceps pushdown", "Rope hammer curl",
+                         "Overhead cable triceps extension", "Machine preacher curl"]
+            for session in plan.sessions where session.title == "Legs day" {
+                #expect(session.main.allSatisfy { !upper.contains($0.name) })
+            }
+        }
+        // The two-day Push / Pull shares the legs out, and says so in its day names.
+        let twoDay = WorkoutPlanner.build(answers(.leanBulking, days: six, split: .pushPull), context: PlanContext())
+        #expect(Set(twoDay.sessions.filter { $0.kind == .strength }.map(\.title)) == ["Push and quads", "Pull and hamstrings"])
+    }
+
+    @Test func aMobilityDayCanBecomeASplitDayButNotForABack() {
+        // Fat loss on four days with yoga: strength, cardio, strength, mobility. Push / Pull / Legs takes the mobility day.
+        var week = answers(.fatLoss, days: [2, 4, 6, 7], split: .pushPullLegs)
+        week.likes = [.yoga]
+        #expect(WorkoutPlanner.fit(.pushPullLegs, answers: week, context: PlanContext()) == WorkoutPlanner.SplitFit(strengthDays: 3, fromCardio: 0, fromMobility: 1))
+        let plan = WorkoutPlanner.build(week, context: PlanContext())
+        #expect(plan.sessions.filter { $0.kind == .strength }.map(\.title) == ["Push day", "Pull day", "Legs day"])
+        #expect(plan.sessions.contains { $0.kind == .cardio })
+        // With a back problem the mobility day stays, so it doesn't fit.
+        var back = PlanContext()
+        back.backCare = true
+        #expect(WorkoutPlanner.fit(.pushPullLegs, answers: week, context: back) == nil)
+    }
+}
+
+/// Every exercise drawer has a "How to" (7 Dec): no exercise is left with only its name.
+struct ExerciseGuideTests {
+    /// What the general guide for an unknown exercise says first.
+    private let general = ExerciseGuides.guide(for: "Something no plan has ever had").steps
+
+    @Test func theDemoAccountsExercisesHaveTheirOwnGuides() {
+        // The names in server/app/seed/fitness.py that have no demo.
+        for name in ["Marching on the spot", "Arm circles", "Brisk walk", "Faster walk", "Walk or cycle", "Hamstring and hip stretch"] {
+            let guide = ExerciseGuides.guide(for: name)
+            #expect(!guide.steps.isEmpty && guide.steps != general, "\(name)")
+        }
+        #expect(ExerciseGuides.guide(for: "Marching on the spot") == ExerciseGuides.guide(for: "March in place"))
+    }
+
+    @Test func thePlannersOwnExercisesHaveTheirOwnGuides() {
+        for name in ["March in place", "Easy walk or spin", "Arm circles and leg swings", "Easy walk", "Slow breathing, seated",
+                     "Slow breathing, lying down", "Steady run", "Long steady swim", "Cycle intervals", "Pelvic floor squeezes"] {
+            #expect(ExerciseGuides.guide(for: name).steps != general, "\(name)")
+        }
+    }
+
+    @Test func anyOtherNameStillGetsAHowTo() {
+        #expect(!general.isEmpty)
+        // By its kind, on whole words: a spine stretch is a stretch, never a bike ride.
+        #expect(ExerciseGuides.guide(for: "Spine stretch") == ExerciseGuides.guide(for: "Calf stretch"))
+        #expect(ExerciseGuides.guide(for: "Spine stretch") != ExerciseGuides.guide(for: "Easy spin"))
     }
 }

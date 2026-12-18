@@ -6,7 +6,7 @@ from app.api.deps import SessionDep
 from app.config import get_settings
 from app.schemas.auth import AppleSignIn, DevSignIn, GoogleSignIn, RefreshRequest, SignOutRequest, TokenPair
 from app.security import apple
-from app.security.identity import IdentityError, VerifiedIdentity, verify_apple, verify_google
+from app.security.identity import IdentityError, IdentityUnavailable, VerifiedIdentity, verify_apple, verify_google
 from app.services import accounts, ratelimit
 
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
@@ -36,6 +36,8 @@ async def sign_in_with_apple(body: AppleSignIn, session: SessionDep) -> TokenPai
     which is swapped for Apple's refresh token so the sign-in can be revoked if the account is deleted."""
     try:
         identity = await verify_apple(body.identity_token, body.nonce)
+    except IdentityUnavailable as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error), headers={"Retry-After": "5"}) from None
     except IdentityError as error:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(error)) from None
     refresh = await apple.exchange_code(body.authorization_code) if body.authorization_code else None
@@ -46,6 +48,8 @@ async def sign_in_with_apple(body: AppleSignIn, session: SessionDep) -> TokenPai
 async def sign_in_with_google(body: GoogleSignIn, session: SessionDep) -> TokenPair:
     try:
         identity = await verify_google(body.id_token, body.nonce)
+    except IdentityUnavailable as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error), headers={"Retry-After": "5"}) from None
     except IdentityError as error:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(error)) from None
     return await accounts.sign_in(session, identity, None, body.device_name)

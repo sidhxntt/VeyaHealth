@@ -73,6 +73,8 @@ class Settings(BaseSettings):
     feature_care: bool = True
     # Off: documents are still stored and synced, but read with rules only (no model).
     feature_document_reading: bool = True
+    # Off: no weekly health magazine (the app hides its button and the server neither writes nor serves issues).
+    feature_magazine: bool = True
 
     # Documents. With S3_BUCKET set they go to S3 (RustFS locally, `make up`); otherwise to the local disk.
     storage_dir: str = "/data/storage"
@@ -102,7 +104,8 @@ class Settings(BaseSettings):
 
     # Sessions and sync. A refresh token used again within this many seconds returns the same new pair (a lost
     # reply, or two requests refreshing at once) instead of ending the session as a stolen token would.
-    refresh_grace_seconds: int = 30
+    # Longer than the app waits for a reply (30 s), or a retry after a lost reply would always land too late.
+    refresh_grace_seconds: int = 300
     # How far ahead of the server's clock a change's `updated_at` may be; later ones are clamped to now, so a phone
     # with its clock set ahead can't win every conflict.
     sync_future_skew_seconds: int = 300
@@ -116,7 +119,8 @@ class Settings(BaseSettings):
     sync_pulls_per_minute: int = 120
     # Document uploads and retries (each starts a reading), per minute and per day (UTC). Reads and polls of
     # documents have their own, wider limit.
-    uploads_per_minute: int = 30
+    # The app sends a document's pages back to back, up to 40 of them: the limit leaves room for two documents.
+    uploads_per_minute: int = 120
     uploads_per_day: int = 300
     document_reads_per_minute: int = 600
     # Request bodies larger than this are refused (413) before they're read: JSON routes in general, and a sync push
@@ -128,7 +132,7 @@ class Settings(BaseSettings):
     care_hold_tokens: int = 6000
     # Document pages one person can upload in an hour (each may be read by the model), and how long the server
     # waits for the rest of a document's pages before reading the ones it has.
-    document_pages_per_hour: int = 60
+    document_pages_per_hour: int = 160
     document_page_wait_seconds: int = 45
     # How long a signed-in request's check (the person exists, the sign-in isn't revoked) is remembered in Redis, so
     # most requests skip both database reads. Signing out, revoking or deleting clears it at once. 0 turns it off.

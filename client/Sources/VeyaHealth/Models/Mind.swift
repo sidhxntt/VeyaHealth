@@ -43,6 +43,8 @@ enum MindLogKind: String, Codable, CaseIterable, Identifiable, Sendable {
 final class MindLog {
     /// Its id on the server and on every other device (see SyncEngine).
     var syncID: String = UUID().uuidString
+    /// A newer app's fields from the last pull, kept to send back (SyncRecords › SyncUnknown).
+    var syncUnknown: String = ""
     var day: Date
     var kindRaw: String
     var values: [Double]
@@ -161,7 +163,7 @@ struct MindCheck: Identifiable, Hashable {
     static let menSigns = MindCheck(
         kind: .menSigns, title: "How it can show up in men", short: "Signs",
         intro: "Over the last 2 weeks, have you noticed…",
-        source: "Signs that low mood in men often shows up as, beyond sadness. A reflection to talk about, not a score from a scale.",
+        source: "Signs that low mood in men often shows up as, beyond sadness. A reflection to talk about: the number counts your answers, it isn't a clinical scale.",
         questions: [
             "Being more irritable or short-tempered",
             "Anger that comes out of nowhere",
@@ -229,7 +231,7 @@ struct MindSummary: Sendable {
 
     /// The latest mood per day, for the last `days` days (nil where none).
     func days(_ count: Int, now: Date = .now) -> [(day: Date, mood: Double?)] {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let today = calendar.startOfDay(for: now)
         return (0..<count).reversed().compactMap { offset -> (day: Date, mood: Double?)? in
             guard let day = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
@@ -238,11 +240,11 @@ struct MindSummary: Sendable {
         }
     }
 
-    var today: MindEntry? { moods.last(where: { Calendar.current.isDateInToday($0.day) }) }
+    var today: MindEntry? { moods.last(where: { Day.calendar.isDateInToday($0.day) }) }
 
     /// Days in a row with a mood logged, up to today (or yesterday if today isn't logged yet).
     var streak: Int {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let logged = Set(moods.map { calendar.startOfDay(for: $0.day) })
         var day = calendar.startOfDay(for: .now)
         if !logged.contains(day) { day = calendar.date(byAdding: .day, value: -1, to: day) ?? day }
@@ -275,7 +277,7 @@ struct MindSummary: Sendable {
 
     /// The most-chosen tags over 30 days.
     var topTags: [(String, Int)] {
-        let since = Calendar.current.date(byAdding: .day, value: -30, to: .now) ?? .now
+        let since = Day.calendar.date(byAdding: .day, value: -30, to: .now) ?? .now
         var counts: [String: Int] = [:]
         for entry in moods where entry.day >= since { for tag in entry.tags { counts[tag, default: 0] += 1 } }
         return counts.sorted { $0.value > $1.value }.prefix(4).map { ($0.key, $0.value) }
@@ -283,7 +285,7 @@ struct MindSummary: Sendable {
 
     /// A check-in in the last 14 days said yes to the self-harm question.
     var safetyFlag: Bool {
-        let since = Calendar.current.date(byAdding: .day, value: -14, to: .now) ?? .now
+        let since = Day.calendar.date(byAdding: .day, value: -14, to: .now) ?? .now
         return entries.contains { entry in
             guard entry.day >= since, let check = MindCheck.check(entry.kind), let index = check.safetyIndex, entry.values.count > index else { return false }
             return entry.values[index] > 0
@@ -332,11 +334,11 @@ enum MindCache {
 
 extension MindSummary {
     /// Today's three good things, if written.
-    var gratitudeToday: MindEntry? { entries.last(where: { $0.kind == .gratitude && Calendar.current.isDateInToday($0.day) }) }
+    var gratitudeToday: MindEntry? { entries.last(where: { $0.kind == .gratitude && Day.calendar.isDateInToday($0.day) }) }
 
     /// Days in a row with three good things, up to today (or yesterday).
     var gratitudeStreak: Int {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let written = Set(entries.filter { $0.kind == .gratitude }.map { calendar.startOfDay(for: $0.day) })
         var day = calendar.startOfDay(for: .now)
         if !written.contains(day) { day = calendar.date(byAdding: .day, value: -1, to: day) ?? day }
@@ -407,7 +409,7 @@ enum Affirmations {
 
     /// The list that fits the last 7 days, and today's pick from it.
     static func today(_ summary: MindSummary, offset: Int = 0) -> String {
-        let since = Calendar.current.date(byAdding: .day, value: -7, to: .now) ?? .now
+        let since = Day.calendar.date(byAdding: .day, value: -7, to: .now) ?? .now
         let tags = summary.moods.filter { $0.day >= since }.flatMap(\.tags)
         let list: [String]
         if tags.contains(where: { ["Anxious", "Stressed", "Overwhelmed"].contains($0) }) {
@@ -419,7 +421,7 @@ enum Affirmations {
         } else {
             list = general
         }
-        let day = Calendar.current.ordinality(of: .day, in: .era, for: .now) ?? 0
+        let day = Day.calendar.ordinality(of: .day, in: .era, for: .now) ?? 0
         return list[(day + offset) % list.count]
     }
 }
@@ -431,14 +433,23 @@ enum Affirmations {
 enum MindHelp {
     struct Line: Hashable { let name: String; let detail: String; let number: String }
 
-    static var lines: [Line] { lines(for: Locale.current.region?.identifier) }
+    static var lines: [Line] { lines(for: region) }
+
+    /// Where the person most likely is. A phone on India time is in India whatever its Region setting says (an
+    /// iPhone set to United States and used in India would otherwise show 988 and 911, which don't work there);
+    /// otherwise the Region setting.
+    static var region: String? {
+        let zone = TimeZone.current.identifier
+        if zone == "Asia/Kolkata" || zone == "Asia/Calcutta" { return "IN" }
+        return Locale.current.region?.identifier
+    }
 
     /// Find A Helpline: free, checked crisis lines for every country, for anyone whose
     /// region has no line of its own here.
     static let directory = URL(string: "https://findahelpline.com")!
 
     /// The device's region has its own crisis line here; elsewhere the screens add the directory.
-    static var hasLocalLine: Bool { hasLocalLine(for: Locale.current.region?.identifier) }
+    static var hasLocalLine: Bool { hasLocalLine(for: region) }
 
     static func hasLocalLine(for region: String?) -> Bool { lines(for: region).contains { $0.name != "Emergency" } }
 

@@ -71,7 +71,7 @@ struct GoalSetupFlow: View {
         .skyBackground(program == .health ? .goals : .workouts, entrance: .zoom)
         .safeAreaInset(edge: .bottom) { bottomBar }
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .enableInjection()
     }
 

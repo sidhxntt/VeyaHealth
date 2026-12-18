@@ -105,6 +105,51 @@ async def test_care_caches_the_rules_and_profile_but_not_each_chat() -> None:
     assert messages.params["system"] == "Read this document." and "cache_control" not in messages.params
 
 
+class FakeStream:
+    """What `messages.stream(...)` gives: events to read, then the final message."""
+
+    def __init__(self, events: list, final: SimpleNamespace) -> None:
+        self.events, self.final = events, final
+
+    async def __aenter__(self) -> "FakeStream":
+        return self
+
+    async def __aexit__(self, *error: object) -> bool:
+        return False
+
+    async def __aiter__(self) -> AsyncIterator[SimpleNamespace]:
+        for event in self.events:
+            yield event
+
+    async def get_final_message(self) -> SimpleNamespace:
+        return self.final
+
+
+async def test_an_answer_closed_halfway_still_counts() -> None:
+    llm, messages = fake_claude()
+    events = [
+        SimpleNamespace(type="message_start", message=SimpleNamespace(usage=SimpleNamespace(input_tokens=500, output_tokens=1))),
+        SimpleNamespace(type="text", text="a" * 400),
+        SimpleNamespace(type="text", text="b" * 400),
+    ]
+    final = SimpleNamespace(stop_reason="end_turn", usage=SimpleNamespace(input_tokens=500, output_tokens=210), content=[])
+    messages.stream = lambda **params: FakeStream(events, final)  # type: ignore[attr-defined]
+    # Closed after the first piece: the prompt, and what was written so far at four characters a token.
+    with metering() as meter:
+        answer = llm.stream("system", [Message("user", "hi")])
+        assert await anext(answer) == "a" * 400
+        await answer.aclose()
+    assert (meter.input, meter.output) == (500, 100)
+    # Read to the end: the exact count, not the estimate on top of it.
+    with metering() as meter:
+        pieces = [piece async for piece in llm.stream("system", [Message("user", "hi")])]
+    assert "".join(pieces) == "a" * 400 + "b" * 400 and (meter.input, meter.output) == (500, 210)
+    # Cut off at the model's limit: the answer says so.
+    final.stop_reason = "max_tokens"
+    pieces = [piece async for piece in llm.stream("system", [Message("user", "hi")])]
+    assert "ran out of room" in pieces[-1]
+
+
 async def test_a_declined_answer_raises() -> None:
     llm, _ = fake_claude("refusal")
     with pytest.raises(LLMDeclined):
@@ -146,6 +191,8 @@ async def test_care_counts_tokens_and_stops_at_the_daily_cap(client: AsyncClient
     assert (await client.post("/v1/care/answer", json=ask, headers=bearer(user))).status_code == 200
     over = await client.post("/v1/care/answer", json=ask, headers=bearer(user))
     assert over.status_code == 429 and "tomorrow" in over.json()["detail"]
+    # The app waits this out instead of asking again in ten seconds.
+    assert over.headers["retry-after"] == "3600"
     assert fake.calls == 2
     # Safety never waits for the cap.
     crisis = await client.post("/v1/care/answer", json={"question": "I want to kill myself"}, headers=bearer(user))
@@ -257,6 +304,21 @@ async def test_a_repeated_write_is_replayed(client: AsyncClient, user: dict) -> 
         assert saved is not None and b"Priya" not in (saved.body or b"")
 
 
+async def test_a_limit_reply_isnt_kept_under_its_key(client: AsyncClient, user: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A 429 says "not now": kept for a day under the key, the same request would never get through."""
+    monkeypatch.setattr(care_routes, "get_llm", lambda: CountingLLM())
+    monkeypatch.setattr(get_settings(), "care_requests_per_minute", 1)
+    ask = {"question": "Is my sleep OK?"}
+    assert (await client.post("/v1/care/answer", json=ask, headers={**bearer(user), "Idempotency-Key": "ask-1"})).status_code == 200
+    again = {**bearer(user), "Idempotency-Key": "ask-2"}
+    limited = await client.post("/v1/care/answer", json=ask, headers=again)
+    assert limited.status_code == 429 and int(limited.headers["retry-after"]) in range(1, 61)
+    # The limit has passed: the same key is answered, not replayed.
+    monkeypatch.setattr(get_settings(), "care_requests_per_minute", 20)
+    answered = await client.post("/v1/care/answer", json=ask, headers=again)
+    assert answered.status_code == 200 and answered.headers.get("idempotent-replay") is None
+
+
 async def test_a_sync_push_with_a_key_is_simply_run_again(client: AsyncClient, user: dict) -> None:
     """A sync push is safe to repeat by itself: its key (the app sends one) claims and stores nothing."""
     headers = {**bearer(user), "Idempotency-Key": "push-1"}
@@ -277,7 +339,11 @@ async def test_a_sync_push_with_a_key_is_simply_run_again(client: AsyncClient, u
 async def test_app_config(client: AsyncClient, user: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(get_settings(), "min_app_version", "1.2")
     reply = await client.get("/v1/app/config", headers={**bearer(user), "X-iOS-Version": "27.1"})
-    assert reply.json() == {"minimum_version": "1.2", "app_store_url": None, "features": {"care": True, "document_reading": True}}
+    assert reply.json() == {
+        "minimum_version": "1.2",
+        "app_store_url": None,
+        "features": {"care": True, "document_reading": True, "magazine": True},
+    }
     assert reply.headers["cache-control"] == "public, max-age=300"
     metrics_text = (await client.get("/metrics")).text
     assert 'veyahealth_app_opens_total{ios="27.1"}' in metrics_text
@@ -561,13 +627,52 @@ async def test_daily_cap_counts_in_the_persons_time_zone(client: AsyncClient, us
     assert days == {datetime.now(ZoneInfo("Pacific/Kiritimati")).date(), datetime.now(ZoneInfo("Pacific/Pago_Pago")).date()}
 
 
+async def test_a_new_time_zone_brings_no_fresh_allowance(client: AsyncClient, user: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(care_routes, "get_llm", lambda: CountingLLM())
+    monkeypatch.setattr(get_settings(), "care_daily_tokens", 1500)
+    ask = {"question": "Is my sleep OK?"}
+    east = {**bearer(user), "X-Time-Zone": "Pacific/Kiritimati"}
+    assert (await client.post("/v1/care/answer", json=ask, headers=east)).status_code == 200
+    assert (await client.post("/v1/care/answer", json=ask, headers=east)).status_code == 200
+    assert (await client.post("/v1/care/answer", json=ask, headers=east)).status_code == 429
+    # UTC-11 is on an earlier date, where nothing was counted: the date ahead of it counts all the same.
+    west = await client.post("/v1/care/answer", json=ask, headers={**bearer(user), "X-Time-Zone": "Pacific/Pago_Pago"})
+    assert west.status_code == 429
+
+
+async def test_an_earlier_date_counts_only_when_it_was_written_today(client: AsyncClient, user: dict) -> None:
+    user_id = await _user_id(client, user)
+    # A zone where it's about noon, so "since today began" is well clear of midnight either way.
+    offset = 12 - datetime.now(UTC).hour
+    token = usage.use_zone(f"Etc/GMT{-offset:+d}")
+    try:
+        today = usage.today()
+        began = datetime.combine(today, datetime.min.time(), tzinfo=usage._zone.get())
+        table = AiUsage.__table__
+        async with SessionLocal() as session:
+            session.add(AiUsage(user_id=user_id, day=today - timedelta(days=1), input_tokens=4000, output_tokens=1000))
+            await session.commit()
+            # Yesterday's count, last written yesterday: someone who stayed in one zone. Today starts from nothing.
+            await session.execute(table.update().where(table.c.user_id == user_id).values(updated_at=began - timedelta(hours=1)))
+            await session.commit()
+            assert await usage.tokens_today(session, user_id) == 0
+            # Written an hour into today: it was counted under another zone's date, so today's cap counts it.
+            await session.execute(table.update().where(table.c.user_id == user_id).values(updated_at=began + timedelta(hours=1)))
+            await session.commit()
+            assert await usage.tokens_today(session, user_id) == 5000
+    finally:
+        usage.reset_zone(token)
+
+
 async def test_merge_carries_todays_usage_over(client: AsyncClient) -> None:
     first, second = await sign_in(client, "one@example.com"), await sign_in(client, "two@example.com")
     one, two = await _user_id(client, first), await _user_id(client, second)
     async with SessionLocal() as session:
         session.add(AiUsage(user_id=one, day=usage.today(), input_tokens=100, output_tokens=10))
         session.add(AiUsage(user_id=two, day=usage.today(), input_tokens=900, output_tokens=90))
-        session.add(AiUsage(user_id=two, day=usage.today() - timedelta(days=1), input_tokens=5, output_tokens=5))
+        # Yesterday's count, last written yesterday (written today it would be another time zone's: `_other_dates`).
+        written = datetime.now(UTC) - timedelta(days=1)
+        session.add(AiUsage(user_id=two, day=usage.today() - timedelta(days=1), input_tokens=5, output_tokens=5, updated_at=written))
         await session.commit()
         await usage.merge_into(session, one, two)
         await session.commit()
@@ -608,9 +713,11 @@ async def test_keys_check_and_rotation(
     assert crypto._DEV_KEY not in report.summary()
 
     new = Fernet.generate_key().decode()
+    # The keys the data was written with: the dev key, or ENCRYPTION_KEYS when the environment sets them.
+    current = list(get_settings().encryption_keys) or [crypto._DEV_KEY]
     try:
         # A new key in front: old data is read by key 2 until it's rotated, then by key 1 alone.
-        monkeypatch.setattr(get_settings(), "encryption_keys", [new, crypto._DEV_KEY])
+        monkeypatch.setattr(get_settings(), "encryption_keys", [new, current[0]])
         crypto.cipher.cache_clear()
         assert set((await keycheck.check()).by_key) == {2}
         changed = await keycheck.rotate()

@@ -615,7 +615,7 @@ private struct MedicineTimeline: View {
 
     /// Each medicine once, most days first, its courses joined.
     private static func medicines(_ courses: [RecordTrends.Course]) -> [Medicine] {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let from = calendar.date(byAdding: .month, value: -6, to: .now) ?? .now
         let shown = courses.filter { ($0.end ?? .now) >= from }
         var order: [String] = []

@@ -24,7 +24,7 @@ struct WeekFlames: View {
     let accent: Color
 
     var body: some View {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let today = calendar.startOfDay(for: Day.now)
         let mondayOffset = (calendar.component(.weekday, from: today) + 5) % 7
         let days = (0..<7).compactMap { calendar.date(byAdding: .day, value: $0 - mondayOffset, to: today) }
@@ -32,8 +32,9 @@ struct WeekFlames: View {
 
         HStack(spacing: 0) {
             ForEach(Array(days.enumerated()), id: \.offset) { index, day in
-                let kept = challenge.kept(on: day)
-                let inWindow = Day.key(for: day) >= challenge.startDate && Day.key(for: day) <= challenge.endDate
+                let key = Day.key(of: day, calendar: calendar)
+                let kept = challenge.kept(on: key)
+                let inWindow = key >= challenge.startDate && key <= challenge.endDate
                 let missed = inWindow && day < today && !kept
                 VStack(spacing: 6) {
                     Image(systemName: kept ? "flame.fill" : "flame")
@@ -91,7 +92,6 @@ extension ChallengeHeader where Trailing == EmptyView {
 }
 
 extension Date {
-    /// "12 Nov".
-    /// A challenge's days are day keys: shown as their own date in any time zone.
-    var challengeDay: String { Day.shown(self).formatted(.dateTime.day().month(.abbreviated)) }
+    /// "12 Nov", for a day key (a challenge's start or finish): its own date in any time zone.
+    var challengeDay: String { Day.local(self).formatted(.dateTime.day().month(.abbreviated)) }
 }

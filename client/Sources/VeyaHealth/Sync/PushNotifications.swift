@@ -101,7 +101,8 @@ final class PushNotifications: NSObject {
 
 extension PushNotifications: UNUserNotificationCenterDelegate {
     /// Pushes from the server and medicine reminders show while the app is open (a dose shouldn't pass unseen
-    /// because the app was in front); the phone's other reminders don't, as before.
+    /// because the app was in front). The phone's other reminders (a challenge, a check-in) don't interrupt, but
+    /// they're kept in Notification Centre: with the app in front they used to vanish altogether (18 Dec).
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
         -> UNNotificationPresentationOptions {
         let request = notification.request
@@ -111,7 +112,7 @@ extension PushNotifications: UNUserNotificationCenterDelegate {
         if request.trigger is UNPushNotificationTrigger || request.identifier.hasPrefix(MedicationReminders.prefix) {
             return [.banner, .list, .sound]
         }
-        return []
+        return [.list]
     }
 
     /// A push about a document read on the server: the reading it announces may have finished after the app

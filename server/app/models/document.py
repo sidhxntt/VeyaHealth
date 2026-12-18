@@ -52,8 +52,12 @@ class Document(Timestamps, Base):
     # Read from the document: title, issuer, date, category, results or items, and notes on what wasn't read.
     extracted: Mapped[dict | None] = mapped_column(EncryptedJSON)
     document_date: Mapped[date | None] = mapped_column(Date)
+    # A page the app rendered from a PDF comes with that page's own text ({"text": ...}), exact where OCR guesses.
+    text_layer: Mapped[dict | None] = mapped_column(EncryptedJSON)
     pages: Mapped[int | None] = mapped_column(Integer)
     # When a worker started reading it (so two can't read it at once, and one that died can be spotted), and how
     # many times reading has started (the stuck-document sweep gives up after a few).
     reading_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # How many times it was read again for pages that arrived after it was read (`pipeline.reread`, at most two).
+    rereads: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

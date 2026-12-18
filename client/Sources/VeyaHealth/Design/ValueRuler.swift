@@ -346,7 +346,9 @@ struct ValueRuler: View {
             let m = (base + Double(k)) * scale.marks
             guard m >= range.lowerBound - 0.001, m <= range.upperBound + 0.001 else { continue }
             let px = abs(m - shown) * ppu
-            let fade = max(0, min(1, (px - 57) / 21, (165 - px) / 35))
+            // Gone before the edge of the ruler, however narrow it is: a mark half off the side read "0" for 70 and
+            // "19" for 190 (18 Dec).
+            let fade = max(0, min(1, (px - 57) / 21, (min(165, cx - 22) - px) / 35))
             guard fade > 0 else { continue }
             var words = g
             words.opacity = fade

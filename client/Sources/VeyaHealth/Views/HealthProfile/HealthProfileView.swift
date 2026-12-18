@@ -21,11 +21,19 @@ struct HealthProfileView: View {
     /// Opens on Watch: what needs a look comes first.
     @State private var effect: EffectFilter = .all
     @State private var opened: CrossInsight?
+    /// The screen's two views of the same connections: the overview (the map and the list) or the digital twin.
+    @State private var pane: Pane = .overview
     /// The "how it's built" sheet: the score, a source, a pair or you.
     @State private var explaining: ProfileExplainView.Subject?
     @State private var editingProfile: ProfileEditSheet.Tab?
     @Environment(\.openCare) private var openCare
     @Environment(\.openProfile) private var openProfile
+    @Environment(\.openMagazine) private var openMagazine
+    // The magazine's kept issue, for "In this week's Health Edit".
+    @AppStorage(MagazineIssue.key) private var magazineIssue: Data?
+
+    /// Overview: the map, you and the connections. Twin: the same connections on the body (`DigitalTwinView`).
+    enum Pane: Hashable { case overview, twin }
 
     /// Which sources the list shows.
     enum Filter: Hashable {
@@ -86,7 +94,7 @@ struct HealthProfileView: View {
                 Button { dismiss() } label: {
                     Image(systemName: "arrow.left")
                         .font(Typography.button)
-                        .foregroundStyle((photoTheme?.cream ?? Theme.ink))
+                        .foregroundStyle(pane == .twin ? (photoTheme ?? DigitalTwinView.theme).cream : (photoTheme?.cream ?? Theme.ink))
                         .frame(width: 44, height: 44, alignment: .leading)
                         .contentShape(Rectangle())
                 }
@@ -97,61 +105,79 @@ struct HealthProfileView: View {
             }
             .padding(.horizontal, ScreenLayout.margin)
 
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Eyebrow("Cross-source analysis", color: (photoTheme?.tone ?? Sky.myHealth.eyebrow))
-                        Text("Health Profile")
-                            .font(Typography.heading)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.4)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 6)
-                            .accessibilityAddTraits(.isHeader)
-                            .reveal(appeared, delay: 0.02)
-                        Text("How your daily metrics, lab reports, prescriptions, symptoms and what you've told us about yourself affect each other.")
-                            .font(Typography.subtext)
-                            .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 8)
-                            .reveal(appeared, delay: 0.05)
+            if pane == .overview {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Eyebrow("Cross-source analysis", color: (photoTheme?.tone ?? Sky.myHealth.eyebrow))
+                            Text("Health Profile")
+                                .font(Typography.heading)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.4)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 6)
+                                .accessibilityAddTraits(.isHeader)
+                                .reveal(appeared, delay: 0.02)
+                            Text("How your daily metrics, lab reports, prescriptions, symptoms and what you've told us about yourself affect each other.")
+                                .font(Typography.subtext)
+                                .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 8)
+                                .reveal(appeared, delay: 0.05)
 
-                        ProfileMap(profile: profile, filter: $filter, onShow: { chosen in
-                            withAnimation(.snappy) { effect = chosen }
-                            withAnimation(.snappy) { proxy.scrollTo("connections", anchor: .top) }
-                        }, onExplain: { subject in
-                            explaining = subject
-                        })
-                        .padding(.top, 20)
-                        .reveal(appeared, delay: 0.1)
+                            ProfileMap(profile: profile, filter: $filter, onShow: { chosen in
+                                withAnimation(.snappy) { effect = chosen }
+                                withAnimation(.snappy) { proxy.scrollTo("connections", anchor: .top) }
+                            }, onExplain: { subject in
+                                explaining = subject
+                            })
+                            .padding(.top, 20)
+                            .reveal(appeared, delay: 0.1)
 
-                        youCard(profile)
-                            .padding(.top, 14)
-                            .reveal(appeared, delay: 0.12)
+                            youCard(profile)
+                                .padding(.top, 14)
+                                .reveal(appeared, delay: 0.12)
 
-                        connections(profile: profile, bySource: bySource, proxy: proxy)
-                            .id("connections")
-                            .padding(.top, 30)
+                            connections(profile: profile, bySource: bySource, proxy: proxy)
+                                .id("connections")
+                                .padding(.top, 30)
 
-                        careCard(profile)
-                            .padding(.top, 28)
+                            magazineCard()
+                                .padding(.top, 28)
 
-                        Label("Sleep, steps and heart rate are sample data until a watch or Apple Health is connected. Lab results, prescriptions and symptoms are your own records, read alongside your profile: conditions, allergies, family history, sleep times and lifestyle. Medicines you log and goals aren't part of it.", systemImage: "info.circle")
-                            .font(Typography.caption)
-                            .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 18)
+                            careCard(profile)
+                                .padding(.top, 28)
+
+                            Label("Sleep, steps and heart rate are sample data until a watch or Apple Health is connected. Lab results, prescriptions and symptoms are your own records, read alongside your profile: conditions, allergies, family history, sleep times and lifestyle. Medicines you log and goals aren't part of it.", systemImage: "info.circle")
+                                .font(Typography.caption)
+                                .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 18)
+                        }
+                        .foregroundStyle((photoTheme?.cream ?? Theme.ink))
+                        .padding(.horizontal, ScreenLayout.margin)
+                        .padding(.bottom, 36)
                     }
-                    .foregroundStyle((photoTheme?.cream ?? Theme.ink))
-                    .padding(.horizontal, ScreenLayout.margin)
-                    .padding(.bottom, 36)
+                    .scrollIndicators(.hidden)
+                    .onChange(of: filter) { _, new in
+                        guard new != .all else { return }
+                        withAnimation(.snappy) { proxy.scrollTo("connections", anchor: .top) }
+                    }
                 }
-                .scrollIndicators(.hidden)
-                .onChange(of: filter) { _, new in
-                    guard new != .all else { return }
-                    withAnimation(.snappy) { proxy.scrollTo("connections", anchor: .top) }
-                }
+            } else {
+                // The twin fills the screen behind the header (see the background below).
+                Spacer(minLength: 0)
             }
+        }
+        .background {
+            // Full screen, edge to edge, under the header and the bar; touches reach it wherever nothing is over it.
+            if pane == .twin {
+                DigitalTwinView(profile: profile, documents: documents, onOpen: { opened = $0 })
+                    .transition(.opacity)
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            ProfileNavBar(selection: $pane, photo: pane == .twin ? (photoTheme ?? DigitalTwinView.theme) : photoTheme)
         }
         .skyBackground(.myHealth, entrance: .none)
         .sheet(item: $explaining) { subject in
@@ -187,7 +213,7 @@ struct HealthProfileView: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme == nil && pane == .overview ? .light : .dark)
         .onAppear {
             if reduceMotion { appeared = true } else { withAnimation { appeared = true } }
         }
@@ -373,6 +399,57 @@ struct HealthProfileView: View {
     }
 
     /// Care+ answers questions with this whole profile behind it.
+    /// "In this week's Health Edit": up to two of this week's magazine stories that this profile's own records point
+    /// to, each with the record ("Your LDL on 12 Aug"), opening the magazine there. Nothing when none do, when no
+    /// issue is kept, or with the magazine off. Worked out on this iPhone (`MagazineMatch`).
+    @ViewBuilder private func magazineCard() -> some View {
+        if AppConfig.shared.magazine, let issue = magazineIssue.flatMap(MagazineIssue.decode(data:)) {
+            let match = MagazineMatch(notes: notes, documents: documents)
+            let mine = Array(issue.stories.indices.compactMap { index in match.reason(for: issue.stories[index]).map { (index, $0) } }.prefix(2))
+            if !mine.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    Eyebrow("In this week's Health Edit", color: (photoTheme?.tone ?? Sky.myHealth.eyebrow))
+                        .padding(.bottom, 6)
+                    ForEach(Array(mine.enumerated()), id: \.element.0) { position, item in
+                        Button { openMagazine(item.0) } label: {
+                            HStack(alignment: .top, spacing: 12) {
+                                Image(systemName: "newspaper")
+                                    .font(Typography.subtext)
+                                    .foregroundStyle((photoTheme?.cream ?? Theme.ink))
+                                    .padding(.top, 2)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(issue.stories[item.0].headline)
+                                        .font(Typography.subtext)
+                                        .foregroundStyle((photoTheme?.cream ?? Theme.ink))
+                                        .multilineTextAlignment(.leading)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Label("For you · \(item.1.text)", systemImage: "sparkles")
+                                        .font(Typography.caption)
+                                        .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
+                                }
+                                Spacer(minLength: 8)
+                                Image(systemName: "chevron.right")
+                                    .font(Typography.caption)
+                                    .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
+                                    .padding(.top, 4)
+                            }
+                            .padding(.vertical, 12)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        if position < mine.count - 1 {
+                            Rectangle().fill((photoTheme?.cream ?? Theme.ink).opacity(0.12)).frame(height: 1)
+                        }
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .adaptiveGlass(radius: 24, shadow: false)
+            }
+        }
+    }
+
     private func careCard(_ profile: CrossProfile) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
@@ -562,6 +639,7 @@ private struct ProfileMap: View {
     @Binding var filter: HealthProfileView.Filter
     let onShow: (HealthProfileView.EffectFilter) -> Void
     let onExplain: (ProfileExplainView.Subject) -> Void
+    @State private var visible = true
 
     private struct Pair: Identifiable {
         let a: HealthSource
@@ -586,6 +664,11 @@ private struct ProfileMap: View {
     }
 
     private var bandColor: Color { Theme.scoreColor(profile.score) }
+
+    /// On a photograph the card is dark glass: the dots add up on it and take colours lifted towards white. On the
+    /// light sky they're laid over each other in the colours as they are.
+    private var onDark: Bool { photoTheme != nil }
+    private func dots(_ color: Color) -> Color { onDark ? DotKit.lifted(color) : color }
 
     var body: some View {
         let helping = profile.insights.filter { $0.effect == .helping }.count
@@ -638,7 +721,11 @@ private struct ProfileMap: View {
         .padding(.horizontal, 14)
         .padding(.top, 14)
         .padding(.bottom, 18)
+        // The card's own glass (a black ground was tried on 7 Dec and taken off the same day).
         .adaptiveGlass(radius: 32)
+        // The dots' clocks stop while the map is off screen.
+        .environment(\.dotsPaused, !visible)
+        .onScrollVisibilityChange(threshold: 0.05) { visible = $0 }
     }
 
     private func stat(_ value: String, label: String, color: Color, action: @escaping () -> Void) -> some View {
@@ -710,28 +797,18 @@ private struct ProfileMap: View {
 
     // MARK: Pieces
 
-    /// The rods and the shadows of what stands on them, tilting together. No slab under them.
+    /// The connections, as design A draws them (7 Dec, chosen from three; they were clay rods, then rows of dots):
+    /// streams of fine dots drifting between the sources, thicker and denser with more connections, in the
+    /// connection's colour; a pair with none is a thin, faint stream in the light. They tilt together.
     private func ground(size: CGSize) -> some View {
-        Canvas { context, _ in
-            for pair in pairs {
-                let insights = profile.insights(between: pair.a, and: pair.b)
-                var layer = context
-                layer.opacity = isLit(pair) ? 1 : 0.2
-                let from = point(pair.a, in: size), to = point(pair.b, in: size)
-                if insights.isEmpty {
-                    ClaySlab.beads(&layer, from: from, to: to, color: Color(hex: 0xC4BCDD))
-                } else {
-                    let width = 7 + CGFloat(min(insights.count, 4)) * 1.6
-                    ClaySlab.rod(&layer, from: from, to: to, color: color(for: insights), width: width)
-                }
-            }
-            // Where the score and the sources stand.
-            ClaySlab.contact(&context, at: center(in: size), width: Self.medallion * 1.02, opacity: 0.2)
-            for source in HealthSource.allCases {
-                ClaySlab.contact(&context, at: point(source, in: size), width: Self.node * 1.15)
-            }
-        }
-        .accessibilityHidden(true)
+        DotStreams(streams: pairs.map { pair in
+            let insights = profile.insights(between: pair.a, and: pair.b)
+            return DotStreams.Stream(
+                from: point(pair.a, in: size), to: point(pair.b, in: size),
+                color: insights.isEmpty ? (photoTheme?.cream ?? Theme.subtle) : dots(color(for: insights)),
+                count: insights.count,
+                strength: (isLit(pair) ? 1 : 0.25) * (insights.isEmpty ? 0.5 : 1))
+        }, center: center(in: size), adds: onDark)
     }
 
     /// Diagonals meet behind the score, so their numbers sit just clear of it,
@@ -752,24 +829,15 @@ private struct ProfileMap: View {
             Button {
                 onExplain(.pair(pair.a, pair.b))
             } label: {
-                // A clay bead with the number pressed into it.
+                // The number on a small plain disc that breaks the stream (it was a clay bead).
                 Text("\(insights.count)")
                     .font(Typography.caption)
                     .monospacedDigit()
-                    .foregroundStyle(selected ? .white : tint)
-                    .frame(width: 28, height: 28)
+                    .foregroundStyle(selected ? (photoTheme?.deep ?? .white) : dots(tint))
+                    .frame(width: 26, height: 26)
                     .background {
-                        ZStack {
-                            Circle()
-                                .fill(selected ? clayShade(tint, -0.3) : (photoTheme?.deep ?? Color(hex: 0xD6CEEC)))
-                                .offset(y: photoTheme == nil ? 3 : 0)
-                            Circle().fill(selected ? tint : (photoTheme.map { $0.deep.opacity(0.6) } ?? .white))
-                            if photoTheme == nil {
-                                Circle().fill(RadialGradient(colors: [.white.opacity(0.55), .white.opacity(0)], center: UnitPoint(x: 0.3, y: 0.2), startRadius: 0, endRadius: 18))
-                            }
-                        }
+                        Circle().fill(selected ? dots(tint) : (photoTheme.map { $0.deep.mix(with: .black, by: 0.25) } ?? .white))
                     }
-                    .overlay(Circle().strokeBorder(tint, lineWidth: 2))
                     .frame(width: 44, height: 44)
                     .contentShape(Circle())
             }
@@ -790,32 +858,16 @@ private struct ProfileMap: View {
 
     private var medallionFace: some View {
         ZStack {
-            // A thick disc of white clay, its side showing underneath, the ring raised on it.
-            if let photo = photoTheme {
-                // On the photograph: a disc of frosted glass, so the cream number reads.
-                Circle().fill(.ultraThinMaterial)
-                Circle().fill(photo.deep.opacity(0.35))
-                Circle().strokeBorder(photo.cream.opacity(0.22), lineWidth: 1)
-            } else {
-            Circle()
-                .fill(Color(hex: 0xD3CAEB))
-                .offset(y: 8)
-            Circle()
-                .fill(LinearGradient(colors: [.white, Color(hex: 0xF1EDFA)], startPoint: .top, endPoint: .bottom))
-            Circle()
-                .fill(RadialGradient(colors: [.white, .white.opacity(0)], center: UnitPoint(x: 0.3, y: 0.2), startRadius: 0, endRadius: Self.medallion * 0.6))
-            Circle()
-                .strokeBorder(LinearGradient(colors: [.white, .white.opacity(0), .black.opacity(0.08)], startPoint: .top, endPoint: .bottom), lineWidth: 2)
-            }
-            ProgressRing(progress: Double(profile.score) / 100, lineWidth: 9, color: bandColor, track: bandColor.opacity(0.14), delay: 0.2)
-                .shadow(color: clayShade(bandColor, -0.35).opacity(0.75), radius: 0, y: 2.5)
-                .padding(10)
+            // Design A (7 Dec; it was a disc of white clay with a raised ring): no disc. The streams fade out before
+            // they reach it, and the score is a band of fine dots circling the number, dense and bright as far round
+            // as the score, sparse past it.
+            DotBand(progress: Double(profile.score) / 100, color: dots(bandColor), adds: onDark)
             VStack(spacing: 0) {
                 CountUpText(value: profile.score, size: 40)
                     .foregroundStyle((photoTheme?.cream ?? Theme.ink))
                 Text(profile.band)
                     .font(Typography.caption)
-                    .foregroundStyle(bandColor)
+                    .foregroundStyle(dots(bandColor))
                     .fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.center)
             }
@@ -842,7 +894,7 @@ private struct ProfileMap: View {
                     .foregroundStyle(.white)
                     .shadow(color: clayShade(source.color, -0.4).opacity(0.6), radius: 0, y: 1.5)
                     .frame(width: Self.node, height: Self.node)
-                    .background { ClayPuck(color: source.color, size: Self.node, depth: 7) }
+                    .background { DotSphere(color: dots(source.color), size: Self.node + 4, turn: Double(source.title.count), adds: onDark) }
                     .background {
                         if selected {
                             Circle().stroke(source.color.opacity(0.3), lineWidth: 6).padding(-7)
@@ -1045,5 +1097,79 @@ private struct ConnectionCard: View {
         .onTapGesture { onOpen(insight) }
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "Open details") { onOpen(insight) }
+    }
+}
+
+/// The Health Profile's two places along the bottom: **Overview** (the map and the connections) and **Twin** (the
+/// digital twin, full screen). The app's floating navbar, made as `AppNavBar` is: the place showing is a pill with
+/// its icon and name, the other just its icon; the pill slides across with a spring and a selection haptic.
+/// See DESIGN.md › Overall Health Profile › Overview | Twin.
+private struct ProfileNavBar: View {
+    @Binding var selection: HealthProfileView.Pane
+    /// The photograph the screen stands on (or the twin's own dark ground): the bar is its smoked glass with a pill
+    /// in its light. Nil: the white glass with the ink pill.
+    var photo: PhotoTheme?
+
+    @Namespace private var namespace
+
+    var body: some View {
+        HStack(spacing: 6) {
+            item(.overview, "Overview", symbol: "point.3.connected.trianglepath.dotted")
+            item(.twin, "Twin", symbol: "figure.stand")
+        }
+        .animation(.spring(duration: 0.42, bounce: 0.16), value: selection)
+        .padding(.horizontal, 8)
+        .frame(height: 64)
+        .fixedSize(horizontal: true, vertical: false)
+        .background {
+            if let photo {
+                Color.clear.photoGlassCapsule(photo)
+            } else {
+                Capsule()
+                    .fill(.white.opacity(0.55))
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.75), lineWidth: 1))
+                    .shadow(color: Theme.ink.opacity(0.16), radius: 20, y: 14)
+            }
+        }
+        // Only as wide as its items, centred.
+        .frame(maxWidth: .infinity)
+        .padding(.bottom, 4)
+        .sensoryFeedback(.selection, trigger: selection)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Health Profile views")
+    }
+
+    private func item(_ value: HealthProfileView.Pane, _ title: String, symbol: String) -> some View {
+        let on = selection == value
+        return Button {
+            guard !on else { return }
+            withAnimation(.easeInOut(duration: 0.3)) { selection = value }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(Typography.subtext)
+                if on {
+                    Text(title)
+                        .font(Typography.caption)
+                        .fixedSize()
+                        .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .leading)))
+                }
+            }
+            .foregroundStyle(photo.map { on ? $0.deep : $0.cream.opacity(0.72) } ?? (on ? .white : Theme.ink.opacity(0.55)))
+            .padding(.horizontal, on ? 18 : 16)
+            .frame(height: 48)
+            .background {
+                if on {
+                    Capsule()
+                        .fill(photo?.cream ?? Theme.ink)
+                        .matchedGeometryEffect(id: "pill", in: namespace)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
     }
 }

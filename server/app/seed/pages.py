@@ -40,10 +40,17 @@ def render(kind_id: str, extracted_text: str, patient: str, day: datetime) -> by
     text(title, 60, 260, 32, bold=True)
 
     columns = (60, 430, 690)
+    edges = (*columns[1:], SIZE[0] - 60)
     y = 340
     for index, row in enumerate(rows):
         for column, cell in enumerate(row[: len(columns)]):
-            text(cell, columns[column], y, 20 if index == 0 else 22, bold=index == 0, color=dark if index == 0 else (0, 0, 0))
+            # The built-in font has no multiplication sign (it drew a box), and a long dose ran into the next
+            # column (18 Dec): an "x", and the cell set smaller until it fits its own column.
+            cell = cell.replace("\u00d7", "x")
+            size = 20 if index == 0 else 22
+            while size > 14 and draw.textlength(cell, font=_font(size)) > edges[column] - columns[column] - 16:
+                size -= 1
+            text(cell, columns[column], y, size, bold=index == 0, color=dark if index == 0 else (0, 0, 0))
         draw.rectangle((60, y + 44, SIZE[0] - 60, y + 45), fill=(224, 224, 224))
         y += 64
 

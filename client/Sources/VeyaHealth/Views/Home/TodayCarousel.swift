@@ -59,8 +59,9 @@ enum TodayPlanner {
     ) -> Day {
         // Women's and Men's Health goals and checks rest while their switch is off.
         let goals = goals.filter { $0.area.isOn(for: person) }
-        let calendar = Calendar.current
+        let calendar = VeyaHealth.Day.calendar
         let minuteNow = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
+        let today = VeyaHealth.Day.key(of: now, calendar: calendar)
         var items: [TodayItem] = []
         var done = 0
 
@@ -79,10 +80,10 @@ enum TodayPlanner {
         }
 
         // Each medicine's next dose, once it's within 3 hours or overdue.
-        for medication in medications where medication.schedule != .asNeeded && medication.isDue(on: now) {
+        for medication in medications where medication.schedule != .asNeeded && medication.isDue(on: today) {
             var nextShown = false
-            for minute in medication.times.sorted() {
-                let log = medication.log(at: minute, on: now)
+            for minute in medication.dueTimes(on: today).sorted() {
+                let log = medication.log(at: minute, on: today)
                 if log?.takenAt != nil || log?.skipped == true {
                     done += 1
                     continue
@@ -95,8 +96,8 @@ enum TodayPlanner {
         }
 
         // Today's workout.
-        if let plan, let session = plan.session(on: now) {
-            if plan.log(for: session, on: now)?.done == true {
+        if let plan, let session = plan.session(on: today) {
+            if plan.log(for: session, on: today)?.done == true {
                 done += 1
             } else {
                 items.append(TodayItem(id: "workout-\(session.id)", kind: .workout(plan, session), priority: 30))
@@ -105,7 +106,7 @@ enum TodayPlanner {
 
         // Running challenges not logged yet.
         for challenge in challenges where challenge.outcome == .active {
-            if challenge.log(on: now) != nil {
+            if challenge.log(on: today) != nil {
                 done += 1
             } else {
                 items.append(TodayItem(id: "challenge-\(challenge.persistentModelID.hashValue)", kind: .challenge(challenge), priority: 35))
@@ -115,7 +116,7 @@ enum TodayPlanner {
         // Goals that need a check-in.
         for goal in goals {
             guard let checkIn = goal.checkIn else { continue }
-            if goal.log(on: now) != nil {
+            if goal.log(on: today) != nil {
                 done += 1
             } else {
                 items.append(TodayItem(id: "goal-\(goal.persistentModelID.hashValue)", kind: .checkIn(goal, checkIn), priority: 50))
@@ -125,9 +126,9 @@ enum TodayPlanner {
         // Women's health.
         if person.womensHealthEnabled, let stage = person.stage ?? .some(.periods) {
             let cycle = CycleCache.summary
-            let loggedToday = CycleCache.days.contains { Calendar.current.isDateInToday($0.day) }
+            let loggedToday = CycleCache.days.contains { VeyaHealth.Day.calendar.isDateInToday($0.day) }
             if !loggedToday, stage.tracksCycle {
-                let nextIn = cycle.nextStart.map { Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: now), to: $0).day ?? 99 } ?? 99
+                let nextIn = cycle.nextStart.map { VeyaHealth.Day.calendar.dateComponents([.day], from: VeyaHealth.Day.calendar.startOfDay(for: now), to: $0).day ?? 99 } ?? 99
                 if cycle.phase == .menstrual {
                     items.append(TodayItem(id: "body-log", kind: .bodyLog(title: "Log your period today", detail: "Flow and how you feel, so predictions get better."), priority: 40))
                 } else if cycle.lateBy > 0 || nextIn <= 1 {
@@ -150,7 +151,7 @@ enum TodayPlanner {
         // Men's health.
         if person.mensHealthEnabled {
             let summary = MensCache.summary
-            let days = { (date: Date) in Calendar.current.dateComponents([.day], from: date, to: now).day ?? 0 }
+            let days = { (date: Date) in VeyaHealth.Day.calendar.dateComponents([.day], from: date, to: now).day ?? 0 }
             if let latest = summary.latest, latest.systolic >= 140 || latest.diastolic >= 90, days(latest.day) >= 1 {
                 items.append(TodayItem(id: "men-bp", kind: .mensLog(.bloodPressure, title: "Check your blood pressure again", detail: "Last time it was \(latest.systolic)/\(latest.diastolic). A few mornings in a row tell your doctor more."), priority: 42))
             } else if summary.latest.map({ days($0.day) >= 30 }) ?? true {
@@ -169,7 +170,7 @@ enum TodayPlanner {
 
         // Mindfulness.
         let mind = MindCache.summary
-        let daysSince = { (date: Date) in Calendar.current.dateComponents([.day], from: date, to: now).day ?? 99 }
+        let daysSince = { (date: Date) in VeyaHealth.Day.calendar.dateComponents([.day], from: date, to: now).day ?? 99 }
         if mind.safetyFlag {
             items.append(TodayItem(id: "mind-help", kind: .mind(title: "Support is here", detail: "Your last check-in mentioned thoughts of harming yourself. Help lines are one tap away.", urgent: true), priority: 1))
         }
@@ -180,6 +181,10 @@ enum TodayPlanner {
         }
         if mind.today == nil {
             items.append(TodayItem(id: "mind-mood", kind: .mind(title: "How are you feeling today?", detail: "One tap. Your mood log shows what lifts it.", urgent: false), priority: 68))
+        } else {
+            // Logged: it's one of the day's done things, so the ring's total doesn't shrink when it's ticked off
+            // (18 Dec: "1 of 15" became "1 of 14").
+            done += 1
         }
 
         // One test that's overdue or missing for a condition in your profile.
@@ -435,7 +440,7 @@ struct TodayCarousel: View {
     }
 
     private func doseCard(_ item: TodayItem, medication: Medication, minute: Int) -> some View {
-        let calendar = Calendar.current
+        let calendar = VeyaHealth.Day.calendar
         let now = calendar.component(.hour, from: .now) * 60 + calendar.component(.minute, from: .now)
         let late = now - minute
         let when = late > 0 ? (late >= 60 ? "\(late / 60)h \(late % 60)m late" : "\(late) min late") : (late == 0 ? "Due now" : "At \(MedicationText.time(minute))")
@@ -608,33 +613,33 @@ struct TodayCarousel: View {
     }
 
     private func take(_ medication: Medication, minute: Int) {
-        if let log = medication.log(at: minute, on: Day.now) {
+        if let log = medication.log(at: minute, on: Day.today) {
             log.takenAt = .now
             log.skipped = false
         } else {
-            let log = DoseLog(day: Day.now, minute: minute, takenAt: .now, skipped: false)
+            let log = DoseLog(day: Day.today, minute: minute, takenAt: .now, skipped: false)
             log.medication = medication
             context.insert(log)
         }
     }
 
     private func skip(_ medication: Medication, minute: Int) {
-        if let log = medication.log(at: minute, on: Day.now) {
+        if let log = medication.log(at: minute, on: Day.today) {
             log.takenAt = nil
             log.skipped = true
         } else {
-            let log = DoseLog(day: Day.now, minute: minute, takenAt: nil, skipped: true)
+            let log = DoseLog(day: Day.today, minute: minute, takenAt: nil, skipped: true)
             log.medication = medication
             context.insert(log)
         }
     }
 
     private func log(_ goal: PersonalGoal, value: Double) {
-        if let existing = goal.log(on: Day.now) {
+        if let existing = goal.log(on: Day.today) {
             existing.value = value
             existing.loggedAt = .now
         } else {
-            let entry = GoalLog(day: Day.now, value: value)
+            let entry = GoalLog(day: Day.today, value: value)
             entry.goal = goal
             context.insert(entry)
         }

@@ -238,29 +238,8 @@ struct OnboardingView: View {
     /// The birthday on the three-column cylinder wheel.
     @ViewBuilder private func birthdayScreen(_ k: OnboardingFrame) -> some View {
         title("Welcome, \(who).", "Your Birthday?", k: k)
-        let height: CGFloat = k.compact ? 190 : 218
-        CylinderWheel(model: birth, columns: [
-            WheelColumn(name: "Month", labels: Calendar.current.monthSymbols, share: 0.52, alignment: .leading, leading: 40),
-            WheelColumn(name: "Day", labels: (1...31).map(String.init), share: 0.18),
-            WheelColumn(name: "Year", labels: Self.years.map(String.init), share: 0.30),
-        ], dimmed: { column, row in
-            column == 1 && row >= Self.daysIn(month: birth.value(0), year: Self.years[birth.value(2)])
-        })
-        .frame(width: k.width - 32, height: height)
-        .offset(x: 16, y: k.bottom(692) - height)
-        .arrive(160)
-
-        // Veya Health is for adults (`Birthday.minimumAge`): under it, onboarding stops here.
-        Text("Veya Health is for adults, \(Birthday.minimumAge) and over: its health advice is made for grown-ups. Until then, a parent or your doctor can help.")
-            .font(Typography.caption)
-            .foregroundStyle(.white.opacity(0.85))
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(width: k.width - 48)
-            .offset(x: 24, y: k.bottom(704))
-            .opacity(tooYoung ? 1 : 0)
-            .animation(.easeOut(duration: 0.3), value: tooYoung)
-            .accessibilityHidden(!tooYoung)
+        // The wheel and, under `Birthday.minimumAge`, the stop (shared with `AgeStopView`).
+        BirthdayWheel(model: birth, k: k)
 
         cta("Continue", glow: rgba(255, 140, 110, 0.55), k: k, enabled: canContinue) { advance() }
     }
@@ -794,18 +773,7 @@ struct OnboardingView: View {
     private func load() {
         guard !loaded else { return }
         details = HealthDetails.decode(detailsJSON)
-        // The wheel opens on the saved birthday, else 30 years back.
-        let start = Birthday.date() ?? (Calendar.current.date(byAdding: .year, value: -30, to: .now) ?? .now)
-        let parts = Calendar.current.dateComponents([.year, .month, .day], from: start)
-        let year = Self.years.firstIndex(of: parts.year ?? 1995) ?? 70
-        birth.place([(parts.month ?? 1) - 1, (parts.day ?? 1) - 1, year])
-        birth.settle = { model in
-            // A day past the month's end springs back to its last day once the wheel rests.
-            let last = Self.daysIn(month: model.value(0), year: Self.years[model.value(2)]) - 1
-            guard model.value(1) > last else { return false }
-            model.aim(1, to: Double(last), tau: 140)
-            return true
-        }
+        BirthdayWheel.place(birth)
         measures.place([
             Self.heights.firstIndex(of: heightCm > 0 ? heightCm : 170) ?? 50,
             Self.weights.firstIndex(of: weightKg > 0 ? Int(weightKg.rounded()) : 70) ?? 40,
@@ -847,7 +815,7 @@ struct OnboardingView: View {
         case .name:
             name = who
         case .birthday:
-            if let birthDate { Birthday.set(birthDate) }
+            if let birthDate = BirthdayWheel.date(birth) { Birthday.set(birthDate) }
         case .body:
             heightCm = Self.heights[measures.value(0)]
             weightKg = Double(Self.weights[measures.value(1)])
@@ -856,18 +824,7 @@ struct OnboardingView: View {
         }
     }
 
-    /// The date on the birthday wheel (at noon, so no time zone moves it a day).
-    private var birthDate: Date? {
-        let values = birth.values
-        var parts = DateComponents()
-        parts.year = Self.years[values[2]]
-        parts.month = values[0] + 1
-        parts.day = min(values[1] + 1, Self.daysIn(month: values[0], year: Self.years[values[2]]))
-        parts.hour = 12
-        return Calendar.current.date(from: parts)
-    }
-
-    private var tooYoung: Bool { birthDate.map { Birthday.age($0) < Birthday.minimumAge } ?? false }
+    private var tooYoung: Bool { BirthdayWheel.tooYoung(birth) }
 
     private func pickSex(_ sex: BiologicalSex) {
         if details.sex != sex {
@@ -883,8 +840,8 @@ struct OnboardingView: View {
 
     /// From `Birthday.earliest` (1900) to this year.
     static let years: [Int] = {
-        let first = Calendar.current.component(.year, from: Birthday.earliest)
-        let now = Calendar.current.component(.year, from: .now)
+        let first = Day.calendar.component(.year, from: Birthday.earliest)
+        let now = Day.calendar.component(.year, from: .now)
         return Array(first...max(first, now))
     }()
     /// The same span as Edit profile's rulers (`UserProfile.Limits`): short and tall adults alike.
@@ -901,12 +858,12 @@ struct OnboardingView: View {
         parts.year = year
         parts.month = month + 1
         parts.day = 1
-        guard let date = Calendar.current.date(from: parts), let days = Calendar.current.range(of: .day, in: .month, for: date) else { return 31 }
+        guard let date = Day.calendar.date(from: parts), let days = Day.calendar.range(of: .day, in: .month, for: date) else { return 31 }
         return days.count
     }
 
     static func clock(_ minute: Int) -> String {
-        let date = Calendar.current.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: .now) ?? .now
+        let date = Day.calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: .now) ?? .now
         return date.formatted(date: .omitted, time: .shortened)
     }
 

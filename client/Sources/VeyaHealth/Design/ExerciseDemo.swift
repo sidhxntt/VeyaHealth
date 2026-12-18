@@ -3,7 +3,8 @@ import SwiftUI
 
 /// The exercise demos: a sculpted clay figure (male or female, from the user's gender) doing the movement on its
 /// equipment, the working muscle in red, rendered in Blender (`client/scripts/exercises/`) as a looping animated WebP
-/// on black, shown on a black panel. `Resources/Exercises/<slug>-<male|female>.webp`, 450 x 600, 24 frames a second.
+/// on black, shown on a black panel. `Resources/Exercises/<slug>-<male|female>.webp`, 900 x 1200 (the drawer's
+/// panel is 945 x 1260 pixels on a 3x phone; the loops were 450 x 600 until 7 Dec), 24 frames a second.
 enum ExerciseDemos {
     struct Demo: Hashable {
         /// The loop's name in Resources/Exercises, without the figure: `<slug>-male.webp`, `<slug>-female.webp`.
@@ -25,232 +26,162 @@ enum ExerciseDemos {
         Demo(slug: slug, muscles: muscles, steps: steps)
     }
 
-    /// By the exercise's name as the plans write it (case and spacing don't matter).
-    static let all: [String: Demo] = {
-        var m: [String: Demo] = [
-            "biceps curl (cable)": d("biceps-curl-cable", ["Biceps", "Forearms"], [
-                "Stand facing a low pulley with a straight bar, feet hip-width apart.",
-                "Take the bar underhand, hands shoulder-width, arms long.",
-                "Keep your elbows pinned to your sides and curl the bar to your shoulders.",
-                "Squeeze for a moment, then lower it slowly until your arms are straight.",
-            ]),
-            "bodyweight squat": d("bodyweight-squat", ["Quads", "Glutes", "Adductors"], [
-                "Stand with your feet a little wider than your hips, toes turned slightly out.",
-                "Sit your hips back and down, chest up, arms reaching forward for balance.",
-                "Go down until your thighs are about level, knees in line with your toes.",
-                "Push through your whole foot to stand back up.",
-            ]),
-            "box squat to a bench": d("box-squat-to-a-bench", ["Quads", "Glutes", "Adductors"], [
-                "Stand just in front of a bench, feet a little wider than your hips.",
-                "Sit your hips back and down until they lightly touch the bench.",
-                "Pause without relaxing onto it.",
-                "Drive through your feet to stand up tall.",
-            ]),
-            "goblet squat": d("goblet-squat", ["Quads", "Glutes", "Adductors"], [
-                "Hold one dumbbell upright against your chest, elbows pointing down.",
-                "Feet a little wider than your hips, toes slightly out.",
-                "Squat down between your knees, keeping your chest tall.",
-                "Stand back up, pushing through your whole foot.",
-            ]),
-            "leg press": d("leg-press", ["Quads", "Glutes"], [
-                "Sit with your back flat against the pad, feet hip-width in the middle of the platform.",
-                "Release the safety and lower the platform until your knees bend to about 90 degrees.",
-                "Press it away until your legs are straight, without locking your knees.",
-                "Keep your lower back on the pad the whole time.",
-            ]),
-            "glute bridge": d("glute-bridge", ["Glutes", "Hamstrings"], [
-                "Lie on your back, knees bent, feet flat and hip-width apart.",
-                "Squeeze your glutes and lift your hips until knees, hips and shoulders are in a line.",
-                "Pause at the top.",
-                "Lower slowly back to the floor.",
-            ]),
-            "romanian deadlift": d("romanian-deadlift", ["Hamstrings", "Glutes", "Lower back"], [
-                "Stand tall holding the dumbbells in front of your thighs, knees soft.",
-                "Push your hips back and hinge forward with a flat back.",
-                "Let the weights slide down close to your legs to about mid-shin.",
-                "Drive your hips forward to stand back up.",
-            ]),
-            "hip thrust": d("hip-thrust", ["Glutes", "Hamstrings"], [
-                "Sit with your upper back against the edge of a bench, a dumbbell across your hips.",
-                "Feet flat and hip-width, knees bent.",
-                "Drive through your heels and lift your hips until your body is level from knees to shoulders.",
-                "Keep your chin tucked, pause, then lower slowly.",
-            ]),
-            "incline push-up": d("incline-push-up", ["Chest", "Triceps", "Shoulders"], [
-                "Put your hands on a bench, a little wider than your shoulders.",
-                "Walk your feet back until your body is in one straight line.",
-                "Lower your chest towards the bench edge, elbows about 45 degrees from your body.",
-                "Press back up.",
-            ]),
-            "push-up": d("push-up", ["Chest", "Triceps", "Shoulders"], [
-                "Hands on the floor a little wider than your shoulders, body in one straight line.",
-                "Lower your chest to just above the floor, elbows about 45 degrees from your body.",
-                "Keep your hips in line with your shoulders.",
-                "Press back up until your arms are straight.",
-            ]),
-            "dumbbell floor press": d("dumbbell-floor-press", ["Chest", "Triceps", "Shoulders"], [
-                "Lie on your back with your knees bent, a dumbbell in each hand.",
-                "Rest your upper arms on the floor at about 45 degrees, forearms pointing up.",
-                "Press the dumbbells up over your chest until your arms are straight.",
-                "Lower until your elbows touch the floor.",
-            ]),
-            "chest press machine": d("chest-press-machine", ["Chest", "Triceps", "Shoulders"], [
-                "Set the seat so the handles are level with the middle of your chest.",
-                "Sit with your back against the pad and hold the handles.",
-                "Press forward until your arms are straight but not locked.",
-                "Let the handles come back slowly.",
-            ]),
-            "prone y-t raise": d("prone-y-t-raise", ["Upper back", "Rear shoulders"], [
-                "Lie face down, forehead just off the floor, arms overhead.",
-                "Thumbs up, lift your straight arms into a Y and lower them.",
-                "Then lift them out to the sides into a T and lower.",
-                "Squeeze your shoulder blades together on each lift.",
-            ]),
-            "band pull-apart": d("band-pull-apart", ["Rear shoulders", "Upper back"], [
-                "Hold a light band in front of you at shoulder height, arms straight.",
-                "Pull the band apart until it touches your chest.",
-                "Squeeze your shoulder blades together.",
-                "Return slowly, keeping some tension in the band.",
-            ]),
-            "one-arm dumbbell row": d("one-arm-dumbbell-row", ["Lats", "Upper back", "Rear shoulders"], [
-                "Put one knee and the same-side hand on a bench, back flat.",
-                "Hold the dumbbell with the other arm hanging long.",
-                "Pull it up towards your hip, elbow close to your body.",
-                "Lower until your arm is straight. Do the same on the other side.",
-            ]),
-            "seated cable row": d("seated-cable-row", ["Lats", "Upper back", "Rear shoulders"], [
-                "Sit tall with your feet on the footplate and knees soft.",
-                "Hold the handle at arm's length.",
-                "Pull it to your lower ribs, elbows close, shoulder blades squeezing.",
-                "Reach forward until your arms are long, back still straight.",
-            ]),
-            "lat pulldown": d("lat-pulldown", ["Lats", "Biceps", "Rear shoulders"], [
-                "Sit with your thighs under the pads, hands wider than your shoulders on the bar.",
-                "Lean back slightly and pull the bar to the top of your chest.",
-                "Drive your elbows down and back.",
-                "Let the bar rise slowly until your arms are long.",
-            ]),
-            "reverse lunge": d("reverse-lunge", ["Quads", "Glutes"], [
-                "Stand tall, feet hip-width apart.",
-                "Step one foot back and lower until your back knee is just above the floor.",
-                "Keep your front knee over your ankle.",
-                "Push through your front heel to step back up. Do the same on the other side.",
-            ]),
-            "step-up onto a low step": d("step-up-onto-a-low-step", ["Quads", "Glutes"], [
-                "Put one foot flat on a low step.",
-                "Push through that heel to stand up tall on the step.",
-                "Bring the other foot up beside it.",
-                "Step down with the same leg first. Do the same on the other side.",
-            ]),
-            "standing side bend": d("standing-side-bend", ["Obliques"], [
-                "Stand with your feet hip-width apart, one arm reaching overhead.",
-                "Bend sideways from your waist, sliding the other hand down the outside of your leg.",
-                "Keep your hips still.",
-                "Come back up and switch sides.",
-            ]),
-            "plank": d("plank", ["Abs", "Obliques"], [
-                "Forearms on the floor, elbows under your shoulders.",
-                "Lift your body into one straight line from head to heels.",
-                "Brace your abs and keep your hips level.",
-                "Hold and keep breathing.",
-            ]),
-            "bird dog": d("bird-dog", ["Lower back", "Glutes", "Abs"], [
-                "Start on your hands and knees, hands under shoulders, knees under hips.",
-                "Reach one arm forward and the opposite leg back until both are level with your body.",
-                "Keep your hips square and your back still.",
-                "Return and switch sides.",
-            ]),
-            "dead bug": d("dead-bug", ["Abs"], [
-                "Lie on your back, arms straight up, hips and knees bent to 90 degrees.",
-                "Lower one arm overhead and the opposite leg out long.",
-                "Keep your lower back on the floor.",
-                "Return and switch sides.",
-            ]),
-            "pallof press": d("pallof-press", ["Obliques", "Abs"], [
-                "Stand side-on to a cable at chest height, handle held at the middle of your chest.",
-                "Press the handle straight out in front of you.",
-                "Don't let your body twist towards the cable.",
-                "Bring it back to your chest. Do the same facing the other way.",
-            ]),
-            "wall angel": d("wall-angel", ["Upper back", "Rear shoulders"], [
-                "Stand with your back, head and hips against a wall.",
-                "Raise your arms into a goalpost shape, backs of your arms on the wall.",
-                "Slide your arms up overhead, keeping contact with the wall.",
-                "Slide them back down.",
-            ]),
-            "lateral raise": d("lateral-raise", ["Side shoulders"], [
-                "Stand with a dumbbell at each side, elbows slightly bent.",
-                "Raise your arms out to the sides to shoulder height, leading with your elbows.",
-                "Pause briefly.",
-                "Lower slowly.",
-            ]),
-            "dumbbell shoulder press": d("dumbbell-shoulder-press", ["Shoulders", "Triceps"], [
-                "Hold the dumbbells at shoulder height, palms forward, elbows under your wrists.",
-                "Press straight up until your arms are long overhead.",
-                "Keep your ribs down; don't arch your back.",
-                "Lower back to your shoulders.",
-            ]),
-            "march in place": d("march-in-place", ["Hip flexors", "Quads", "Calves"], [
-                "Stand tall.",
-                "March in place, lifting each knee to about hip height.",
-                "Swing the opposite arm forward with each step.",
-                "Keep an easy, steady rhythm.",
-            ]),
-            "arm circles and leg swings": d("arm-circles-and-leg-swings", ["Shoulders", "Hips"], [
-                "Hold your arms out to the sides and make small circles, then bigger ones.",
-                "Then stand on one leg, holding something steady if you need to.",
-                "Swing the other leg forward and back, relaxed, in a comfortable range.",
-                "Do the same with the other leg.",
-            ]),
-            "cat–cow": d("cat-cow", ["Spine", "Lower back", "Abs"], [
-                "Start on your hands and knees.",
-                "Breathe out and round your back up towards the ceiling, head dropping.",
-                "Breathe in and let your belly sink, chest forward, eyes slightly up.",
-                "Move slowly between the two.",
-            ]),
-            "child's pose": d("childs-pose", ["Back", "Lats", "Hips"], [
-                "Kneel and sit back towards your heels.",
-                "Fold forward and reach your arms long on the floor.",
-                "Rest your forehead down.",
-                "Breathe slowly into your back.",
-            ]),
-            "cat–cow and child's pose": d("cat-cow-and-childs-pose", ["Spine", "Back", "Hips"], [
-                "On your hands and knees, breathe out and round your back up.",
-                "Breathe in and let your belly sink, chest forward.",
-                "Repeat slowly a few times.",
-                "Then sit back towards your heels and rest with your arms long in front.",
-            ]),
-            "thoracic rotation": d("thoracic-rotation", ["Upper back", "Obliques"], [
-                "Start on your hands and knees, one hand behind your head.",
-                "Turn your chest open, elbow towards the ceiling, eyes following.",
-                "Turn back down, elbow towards your other wrist.",
-                "Do the same on the other side.",
-            ]),
-            "hip flexor stretch": d("hip-flexor-stretch", ["Hip flexors", "Quads"], [
-                "Kneel on one knee, the other foot flat in front, knee over the ankle.",
-                "Tuck your pelvis under and ease your hips forward.",
-                "Reach the arm on the kneeling side up overhead.",
-                "Hold, breathing, then switch sides.",
-            ]),
-            "hamstring and hip flexor stretch": d("hamstring-and-hip-flexor-stretch", ["Hamstrings", "Hip flexors"], [
-                "Put one heel forward on the floor, toes up, knee straight.",
-                "Soften the back knee and hinge forward from your hips with a flat back.",
-                "Then kneel on one knee and ease your hips forward for the front of the hip.",
-                "Hold each, breathing, and do both sides.",
-            ]),
-            "side-lying clam": d("side-lying-clam", ["Glutes", "Outer hips"], [
-                "Lie on one side, head on your lower arm, hips and knees bent, feet together.",
-                "Keeping your feet touching and hips stacked, lift your top knee.",
-                "Pause at the top.",
-                "Lower slowly. Do the same on the other side.",
-            ]),
-        ]
-        m["glute bridge, slow"] = m["glute bridge"]
-        return m
-    }()
+    /// By the exercise's name (case and spacing don't matter). The gym set (6 Dec): 23 machine, cable and Smith
+    /// machine exercises, each made from a reference video of its form. A plan's exercise shows a demo when its
+    /// name is one of these.
+    static let all: [String: Demo] = [
+        // Chest
+        "smith machine bench press": d("smith-bench-press", ["Chest", "Front shoulders", "Triceps"], [
+            "Lie with your eyes under the bar, feet flat, shoulders pulled down and back.",
+            "Grip a little wider than your shoulders, wrists straight over your elbows.",
+            "Lower the bar to your lower chest with your elbows tucked, not flared.",
+            "Press up until your arms are long, without your shoulders lifting off the bench.",
+        ]),
+        "smith machine incline press": d("smith-incline-press", ["Upper chest", "Front shoulders", "Triceps"], [
+            "Set the bench to a low incline and sit back with your shoulders down against the pad.",
+            "Wrap your thumbs round the bar and keep your wrists straight over your elbows.",
+            "Lower the bar to your upper chest with your elbows a little tucked.",
+            "Press straight up until your arms are long, then lower under control.",
+        ]),
+        "pec deck": d("pec-deck", ["Chest", "Front shoulders"], [
+            "Sit tall with your back on the pad and your shoulders down and back.",
+            "Hold the handles with your arms out to the sides and a soft bend in your elbows.",
+            "Bring your hands together in front of your chest in a wide arc and squeeze.",
+            "Open slowly until your hands are level with your chest, no further.",
+        ]),
+        // Back
+        "lat pulldown": d("lat-pulldown", ["Lats", "Biceps", "Rear shoulders"], [
+            "Sit with your thighs locked under the pad and take a wide overhand grip.",
+            "Start with your arms long, then pull your shoulders down first.",
+            "Drive your elbows down until the bar reaches the top of your chest, leaning back only slightly.",
+            "Let the bar rise under control until your arms are long again.",
+        ]),
+        "seated cable row": d("seated-cable-row", ["Lats", "Traps", "Rear shoulders"], [
+            "Sit tall with your feet on the plate and a soft bend in your knees.",
+            "Reach forward from the shoulders with your back straight.",
+            "Pull the handle to your stomach, elbows close, squeezing your shoulder blades together.",
+            "Let your arms go long again without rounding or rocking your back.",
+        ]),
+        "back extension": d("back-extension", ["Lower back", "Glutes", "Hamstrings"], [
+            "Set the pad just below your hips, heels under the rollers, hands by your head.",
+            "Hinge forward at the hips with your back flat.",
+            "Squeeze your glutes and rise until your body is one straight line.",
+            "Stop there: don't arch past straight. Lower slowly.",
+        ]),
+        // Shoulders
+        "machine shoulder press": d("shoulder-press-machine", ["Front shoulders", "Side shoulders", "Triceps"], [
+            "Sit with your back on the pad and the handles at ear height.",
+            "Keep your wrists straight, forearms upright and elbows a little in front of you.",
+            "Press up until your arms are long but not locked, shoulders staying down.",
+            "Lower under control to ear height.",
+        ]),
+        "cable lateral raise": d("cable-lateral-raise", ["Side shoulders"], [
+            "Set the pulley at hand height and stand side-on, the cable crossing in front of you to your far hand.",
+            "Keep a soft elbow and your shoulder down.",
+            "Raise your arm out to the side, a little in front of your body, until your hand is level with your shoulder.",
+            "Lower slowly, then repeat on the other side.",
+        ]),
+        "reverse pec deck": d("reverse-pec-deck", ["Rear shoulders"], [
+            "Sit facing the machine with your chest on the pad and the handles at shoulder height.",
+            "Start with your arms long in front of you and a soft bend in your elbows.",
+            "Sweep your arms out wide and back until they are in line with your shoulders.",
+            "Return slowly without shrugging.",
+        ]),
+        // Arms
+        "cable biceps curl": d("cable-biceps-curl", ["Biceps", "Brachialis"], [
+            "Stand close to the low pulley and hold the bar underhand, hands shoulder-width.",
+            "Keep your shoulders down and your upper arms locked by your sides.",
+            "Curl the bar up to the front of your shoulders.",
+            "Lower all the way until your arms are long.",
+        ]),
+        "rope hammer curl": d("rope-hammer-curl", ["Brachialis", "Forearms", "Biceps"], [
+            "Hold the rope on the low pulley with your palms facing each other, thumbs up.",
+            "Stand tall with your elbows by your sides.",
+            "Curl until your hands are in front of your chest, elbows staying put.",
+            "Lower until your arms are nearly straight.",
+        ]),
+        "machine preacher curl": d("preacher-curl-machine", ["Biceps", "Brachialis"], [
+            "Sit with your chest against the pad and the backs of your upper arms flat on it.",
+            "Hold the handles underhand, elbows in line with your shoulders, wrists straight.",
+            "Curl up until your forearms are upright and squeeze.",
+            "Lower slowly until your arms are almost long.",
+        ]),
+        "cable triceps pushdown": d("cable-triceps-pushdown", ["Triceps"], [
+            "Hold the bar on the high pulley overhand and lean forward slightly from the hips.",
+            "Pin your elbows by your sides, shoulders down, wrists straight.",
+            "Press down until your arms are straight: only your forearms move.",
+            "Let the bar rise until your forearms are just above level.",
+        ]),
+        "overhead cable triceps extension": d("overhead-cable-triceps-extension", ["Triceps"], [
+            "Face away from the pulley in a split stance, leaning forward with a straight back.",
+            "Hold the rope behind your head with your elbows tucked in and pointing forward.",
+            "Straighten your arms overhead without your elbows flaring.",
+            "Lower the rope behind your head again for a full stretch.",
+        ]),
+        // Legs
+        "leg press": d("leg-press", ["Quads", "Glutes"], [
+            "Sit back with your hips, back and head on the pads and your hands on the handles.",
+            "Place your feet shoulder-width in the middle of the plate, toes a little out.",
+            "Lower until your knees are bent just past a right angle, hips staying on the seat.",
+            "Press until your legs are long but not locked.",
+        ]),
+        "leg extension": d("leg-extension", ["Quads"], [
+            "Sit back against the pad with your knees at the edge of the seat, in line with the pivot.",
+            "Rest the roller on the front of your shins just above the ankles and hold the handles.",
+            "Straighten your knees until your legs are long, and pause.",
+            "Lower under control to a right angle.",
+        ]),
+        "smith machine romanian deadlift": d("smith-romanian-deadlift", ["Hamstrings", "Glutes", "Lower back"], [
+            "Stand with your feet hip-width under the bar and hold it just outside your legs.",
+            "Keep your knees soft and your back flat.",
+            "Push your hips straight back, the bar close to your legs, until it is below your knees.",
+            "Drive your hips forward to stand tall.",
+        ]),
+        "lying leg curl": d("lying-leg-curl", ["Hamstrings"], [
+            "Lie face down with your knees just past the edge of the pad, in line with the pivot.",
+            "Rest the roller on the back of your legs just above the heels and hold the handles.",
+            "Curl your heels up towards your hips without your hips lifting.",
+            "Lower slowly until your legs are long.",
+        ]),
+        "hip abduction machine": d("hip-abduction-machine", ["Glutes", "Outer hips"], [
+            "Sit with the pads on the outside of your knees and your feet on the rests.",
+            "Hold the handles and tip forward a little from the hips with a flat back.",
+            "Press your knees apart as far as your hips allow, and pause.",
+            "Bring them back slowly without letting the weights drop.",
+        ]),
+        "cable glute kickback": d("cable-glute-kickback", ["Glutes"], [
+            "Strap the low cable to one ankle, face the machine and hold on.",
+            "Hinge forward from the hips with a flat back and a soft standing knee.",
+            "Drive the strapped leg back and up from the hip, squeezing the glute, without arching your lower back.",
+            "Bring it forward slowly, then repeat on the other side.",
+        ]),
+        "seated calf raise": d("seated-calf-raise", ["Calves"], [
+            "Sit with your knees under the pads and the balls of your feet on the bar, heels free.",
+            "Let your heels sink for a full stretch.",
+            "Rise as high as you can onto the balls of your feet, and pause.",
+            "Lower slowly: the whole range, every rep.",
+        ]),
+        // Core
+        "cable crunch": d("cable-crunch", ["Abs"], [
+            "Kneel under the high pulley and hold the rope by your head.",
+            "Keep your hips stacked over your knees: they don't sit back.",
+            "Curl your ribs down towards your hips by rounding your spine, elbows towards your knees.",
+            "Uncurl until you are tall again, without pulling with your arms.",
+        ]),
+        "captain's chair knee raise": d("captains-chair-knee-raise", ["Abs", "Hip flexors"], [
+            "Rest your forearms on the pads, hold the handles and keep your back against the pad.",
+            "Press your shoulders down so you hang tall.",
+            "Raise your knees to hip height or a little higher without swinging, and pause.",
+            "Lower your legs slowly until they hang long.",
+        ]),
+    ]
 
+    /// The demo for a plan's exercise, if its loop is in the app (an entry whose loop hasn't been added yet shows
+    /// no play button rather than an empty panel).
     static func demo(for name: String) -> Demo? {
-        all[name.lowercased().trimmingCharacters(in: .whitespaces)]
+        guard let demo = all[name.lowercased().trimmingCharacters(in: .whitespaces)],
+              Bundle.main.url(forResource: "\(demo.slug)-male", withExtension: "webp") != nil else { return nil }
+        return demo
     }
 }
 
@@ -311,11 +242,18 @@ final class ExerciseFrames {
     }
 }
 
-/// An exercise's card (AHEAD-style, in Veya's look): its name, the demo standing on the photograph's glass,
-/// what it works, and how to do it, step by step.
+/// An exercise's drawer (AHEAD-style, in Veya's look), up from the bottom when its row's arrow is tapped: its
+/// name, this week's sets and the plan's note, then its demo on a black panel, what it works and how to do it,
+/// step by step. An exercise with no demo gets what it's for and how to do it in words (`ExerciseGuides`, which has
+/// one for every exercise), at half height and pulled up for more.
 struct ExerciseDemoSheet: View {
     let name: String
-    let demo: ExerciseDemos.Demo
+    /// This week's sets, reps or time, as on the row.
+    var detail: String? = nil
+    /// The plan's note for it (an easier version, a cue).
+    var note: String? = nil
+    /// Its demo, if one is in the app.
+    let demo: ExerciseDemos.Demo?
 
     @Environment(\.photoTheme) private var photoTheme
     @Environment(\.dismiss) private var dismiss
@@ -341,42 +279,73 @@ struct ExerciseDemoSheet: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Close")
                 }
-                // The loop is rendered on black; the panel is that black, so it reads as one picture.
-                ExerciseDemoPlayer(file: demo.file(for: Gender(rawValue: genderRaw) ?? .male))
-                    .aspectRatio(3 / 4, contentMode: .fit)
-                    .frame(maxWidth: .infinity, maxHeight: 420)
-                    .background(Color.black, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .padding(.top, 12)
-                HStack(spacing: 8) {
-                    Circle().fill(Color(red: 0.86, green: 0.22, blue: 0.16)).frame(width: 7, height: 7)   // the figure's red
-                    Text("Works " + demo.muscles.joined(separator: " · ").lowercased())
+                if let detail {
+                    Text(detail)
+                        .font(Typography.caption)
+                        .foregroundStyle(photoTheme?.tone ?? Theme.subtle)
+                        .padding(.top, 6)
+                }
+                if let note {
+                    Text(note)
+                        .font(Typography.subtext)
+                        .foregroundStyle(photoTheme?.soft ?? Theme.subtle)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
+                }
+                if let demo {
+                    // The loop is rendered on black; the panel is that black, so it reads as one picture.
+                    ExerciseDemoPlayer(file: demo.file(for: Gender(rawValue: genderRaw) ?? .male))
+                        .aspectRatio(3 / 4, contentMode: .fit)
+                        .frame(maxWidth: .infinity, maxHeight: 420)
+                        .background(Color.black, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .padding(.top, 12)
+                    HStack(spacing: 8) {
+                        Circle().fill(Color(red: 0.86, green: 0.22, blue: 0.16)).frame(width: 7, height: 7)   // the figure's red
+                        Text("Works " + demo.muscles.joined(separator: " · ").lowercased())
+                            .font(Typography.caption)
+                            .foregroundStyle(photoTheme?.soft ?? Theme.subtle)
+                    }
+                    .padding(.top, 10)
+                    howTo(demo.steps)
+                } else {
+                    // No figure for this one: what it's for and how to do it, in words.
+                    let guide = ExerciseGuides.guide(for: name)
+                    Text(guide.purpose)
                         .font(Typography.caption)
                         .foregroundStyle(photoTheme?.soft ?? Theme.subtle)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 14)
+                    howTo(guide.steps)
                 }
-                .padding(.top, 10)
-                Eyebrow("How to", color: photoTheme?.tone ?? Theme.subtle)
-                    .padding(.top, 22)
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(Array(demo.steps.enumerated()), id: \.offset) { i, step in
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Text("\(i + 1)")
-                                .font(Typography.caption)
-                                .foregroundStyle(photoTheme?.deep ?? .white)
-                                .frame(width: 22, height: 22)
-                                .background(photoTheme?.cream ?? Theme.ink, in: Circle())
-                            Text(step)
-                                .font(Typography.subtext)
-                                .foregroundStyle(photoTheme?.cream ?? Theme.ink)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-                .padding(.top, 10)
             }
             .padding(24)
         }
         .scrollIndicators(.hidden)
         .photoSheet(photoTheme)
+        .presentationDetents(demo != nil ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    /// "How to" and its numbered steps.
+    @ViewBuilder private func howTo(_ steps: [String]) -> some View {
+        Eyebrow("How to", color: photoTheme?.tone ?? Theme.subtle)
+            .padding(.top, 22)
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text("\(i + 1)")
+                        .font(Typography.caption)
+                        .foregroundStyle(photoTheme?.deep ?? .white)
+                        .frame(width: 22, height: 22)
+                        .background(photoTheme?.cream ?? Theme.ink, in: Circle())
+                    Text(step)
+                        .font(Typography.subtext)
+                        .foregroundStyle(photoTheme?.cream ?? Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(.top, 10)
     }
 }

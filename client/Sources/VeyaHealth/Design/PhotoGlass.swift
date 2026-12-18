@@ -17,6 +17,15 @@ struct PhotoTheme: Equatable, Sendable {
     /// A section's own colour on the photograph (its art's colour: Lab Reports' gold, Prescriptions' teal): eyebrows,
     /// the main round button, the glow behind the art. Nil: the light.
     var accent: Color? = nil
+    /// Drawn in code instead of the photograph (Mind's Bloom scene). `image` is then only a name.
+    var scene: PhotoScene? = nil
+    /// The scene held still: the screens Mind opens stand on its scene's first moment.
+    var held = false
+    /// A bright ground (Bloom's morning water): `cream` is then the dark ink, `deep` the white on a filled pill, the
+    /// glass is frosted white and the scheme is light.
+    var light = false
+    /// Secondary words, when they aren't the light at 70%.
+    var secondary: Color? = nil
 
     /// The section's colour, or the light.
     var tone: Color { accent ?? cream }
@@ -29,8 +38,16 @@ struct PhotoTheme: Equatable, Sendable {
 
     /// The key's lip under a card: the deepest shade, a little see-through.
     var lip: Color { deep.mix(with: .black, by: 0.3).opacity(0.62) }
-    /// Secondary words: the light at 70%.
-    var soft: Color { cream.opacity(0.7) }
+    /// Secondary words: the light at 70%, or the theme's own.
+    var soft: Color { secondary ?? cream.opacity(0.7) }
+    /// The scheme on this ground: dark on a photograph, light on a bright scene.
+    var scheme: ColorScheme { light ? .light : .dark }
+    /// The same ground held still, for the screens a place opens.
+    func heldStill() -> PhotoTheme {
+        var copy = self
+        copy.held = true
+        return copy
+    }
 
     /// Home: the intro's first page, warm browns and a pale cream light.
     static let home = PhotoTheme(
@@ -44,6 +61,28 @@ struct PhotoTheme: Equatable, Sendable {
     static let fitness = PhotoTheme(
         image: "IntroSignal", deep: Color(hex: 0x220E07), cream: Color(hex: 0xFCE9DB),
         fallback: [0xEDB28C, 0xC66C47, 0x7E3520, 0x241009].map { Color(hex: $0) })
+    /// Mind: the Bloom scene, a glass flower breathing over still water in morning mist. Bright, so its words are
+    /// deep teal (DESIGN.md › Mind › The Bloom scene).
+    static let mind = PhotoTheme(
+        image: "BloomWater", deep: Color(hex: 0xF2FBF9), cream: Color(hex: 0x0C3736),
+        fallback: [0xDFF1EC, 0xD5EDE8, 0x8FD6CA, 0x5FC2B6].map { Color(hex: $0) },
+        scene: .bloom, light: true, secondary: Color(hex: 0x2F5957))
+}
+
+/// A ground drawn in code (SceneGround), in place of a photograph.
+enum PhotoScene: Sendable {
+    case bloom
+}
+
+/// What a screen standing on a scene tells it, read every frame without redrawing the screen: where it was
+/// touched (Bloom's water rings).
+@MainActor final class SceneInput {
+    var touches: [CGPoint] = []
+
+    /// A touch in global coordinates; the scene takes it on its next frame.
+    func touch(_ point: CGPoint) {
+        if touches.count < 8 { touches.append(point) }
+    }
 }
 
 /// Home's colours by name, for the code written before the other photographs.
@@ -57,20 +96,21 @@ extension EnvironmentValues {
     /// The photograph the screen stands on, if any: the board's eyebrow and its Shuffle and Reset, and the cards
     /// that can sit on either a sky or a photograph, take its colours.
     @Entry var photoTheme: PhotoTheme? = nil
+    /// The touches of the screen standing on a scene, if it reports them.
+    @Entry var sceneInput: SceneInput? = nil
 }
 
 extension View {
-    /// Stands the screen on a photograph: the photo behind (drifting as on the intro), its scrim, its colours in
-    /// the environment, and a light status bar.
+    /// Stands the screen on a photograph: the photo behind (drifting as on the intro), its scrim and its colours in
+    /// the environment. The status bar follows the top screen's ground (ContentView's NavigationStack).
     /// `inner`: a screen opened from one of the three places (Lab Reports, Prescriptions…): the same photograph,
     /// dimmed further, so it reads as the place's world seen from inside (it was blurred too until 5 Dec).
     func photoGround(_ theme: PhotoTheme, still: Bool, inner: Bool = false) -> some View {
         self
             .environment(\.photoTheme, theme)
             // System colours (charts' axes, fields, spinners) take their dark-mode shades on the photograph.
-            .environment(\.colorScheme, .dark)
+            .environment(\.colorScheme, theme.scheme)
             .background { PhotoGround(theme: theme, still: still, inner: inner) }
-            .preferredColorScheme(.dark)
     }
 
     /// Smoked glass in the screen's photograph's colours (Home's when there's none in the environment).
@@ -89,7 +129,7 @@ extension View {
         if let theme {
             self
                 .environment(\.photoTheme, theme)
-                .environment(\.colorScheme, .dark)
+                .environment(\.colorScheme, theme.scheme)
                 .presentationBackground { PhotoGround(theme: theme, still: true, inner: true) }
         } else {
             self
@@ -126,7 +166,19 @@ private struct PhotoGlassFace<S: InsettableShape>: ViewModifier {
 
     func body(content: Content) -> some View {
         let t = theme ?? environmentTheme ?? .home
-        content.background {
+        content.background { face(t) }
+    }
+
+    @ViewBuilder private func face(_ t: PhotoTheme) -> some View {
+        if t.light {
+            // Bloom's frosted pieces: white at .55 over a light blur, a white inner edge, a soft teal shadow.
+            shape
+                .fill(Color.white.opacity(0.55))
+                .background(.ultraThinMaterial, in: shape)
+                .overlay(shape.strokeBorder(Color.white.opacity(0.75), lineWidth: 1))
+                .shadow(color: t.cream.opacity(shadow ? 0.18 : 0), radius: 20, y: 12)
+                .environment(\.colorScheme, .light)
+        } else {
             shape
                 .fill(t.deep.opacity(0.32))
                 .background(.ultraThinMaterial, in: shape)
@@ -152,6 +204,15 @@ struct PhotoGround: View {
     @State private var drift = false
 
     var body: some View {
+        if let scene = theme.scene {
+            // A scene draws its own light: no scrim and no inner dimming (DESIGN.md › Mind).
+            SceneGround(scene: scene, still: still || theme.held)
+        } else {
+            photograph
+        }
+    }
+
+    private var photograph: some View {
         GeometryReader { geo in
             Group {
                 if let image = UIImage(named: theme.image) {
@@ -226,7 +287,7 @@ private struct AdaptiveGround: ViewModifier {
     func body(content: Content) -> some View {
         if let photo {
             content
-                .environment(\.colorScheme, .dark)
+                .environment(\.colorScheme, photo.scheme)
                 .background { PhotoGround(theme: photo, still: reduceMotion, inner: true) }
         } else {
             content.background(fallback)
@@ -245,5 +306,23 @@ private struct AdaptiveDepthCard: ViewModifier {
         } else {
             content.depthCard(tint, radius: radius)
         }
+    }
+}
+
+/// A scene drawn in code behind a screen, filling it edge to edge.
+struct SceneGround: View {
+    let scene: PhotoScene
+    /// Held still: Reduce Motion, a sheet, or a screen the place opens.
+    let still: Bool
+
+    var body: some View {
+        Group {
+            switch scene {
+            case .bloom: BloomScene(still: still)
+            }
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 }

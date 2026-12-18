@@ -2,7 +2,7 @@
 it's read.
 
 A document of several pages: send each page with `group` (the app's id for the document), `page` (0, 1, …) and
-`page_count`. Pages are kept as they arrive and read together once they're all in, or once a short wait has passed
+`page_count`. A page the app rendered from a PDF comes with that page's own `text`, read instead of OCR. Pages are kept as they arrive and read together once they're all in, or once a short wait has passed
 (DOCUMENT_PAGE_WAIT_SECONDS); what was read is on page 0's row, and the other pages are `stored`. With `read`
 false the pages are only kept (the phone read the document itself); `POST /{id}/retry` reads them later.
 
@@ -17,12 +17,14 @@ import hashlib
 import logging
 import re
 import uuid
+from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile, status
 from redis.exceptions import RedisError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import defer
 
 from app.api.deps import CurrentUser, SessionDep
 from app.config import get_settings
@@ -30,6 +32,7 @@ from app.models import Document, DocumentStatus
 from app.schemas.documents import DocumentOut, Extracted
 from app.services import jobs, ratelimit, storage
 from app.services.documents.ocr import sniff
+from app.services.documents.pipeline import reread
 
 log = logging.getLogger(__name__)
 
@@ -40,7 +43,8 @@ KINDS = {"lab_report", "prescription"}
 OLD_PAGE = re.compile(r"^(?P<group>[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})-(?P<page>\d{1,3})$")
 
 
-def _out(document: Document) -> DocumentOut:
+def _out(document: Document, brief: bool = False) -> DocumentOut:
+    """`brief` leaves the reading out (and never touches it: in a brief list it wasn't loaded)."""
     return DocumentOut(
         id=document.id,
         client_id=document.client_id,
@@ -53,7 +57,7 @@ def _out(document: Document) -> DocumentOut:
         size_bytes=document.size_bytes,
         pages=document.pages,
         error=document.error,
-        extracted=Extracted.model_validate(document.extracted) if document.extracted else None,
+        extracted=Extracted.model_validate(document.extracted) if not brief and document.extracted else None,
         created_at=document.created_at,
         updated_at=document.updated_at,
     )
@@ -102,6 +106,7 @@ async def upload(
     page: Annotated[int | None, Form(ge=0, le=99, description="This page's place in the document, from 0")] = None,
     page_count: Annotated[int | None, Form(ge=1, le=100, description="How many pages the document has")] = None,
     read: Annotated[bool, Form(description="false: keep it without reading it (the phone already did)")] = True,
+    text: Annotated[str | None, Form(max_length=60_000, description="The page's own text, when it's a PDF page the app rendered")] = None,
 ) -> DocumentOut:
     """Stores the file encrypted and, unless `read` is false, starts reading it (with the document's other pages).
     Poll page 0's row until `status` is `ready` (or `failed`)."""
@@ -148,6 +153,7 @@ async def upload(
         size_bytes=len(data),
         content_hash=hashlib.sha256(data).hexdigest(),
         storage_key=key,
+        text_layer={"text": text} if text and text.strip() else None,
     )
     session.add(document)
     try:
@@ -179,13 +185,47 @@ async def upload(
             elif first:
                 await _queue(lead.id, later=True)
         await session.refresh(document)
+    elif (
+        lead is not None
+        and not first
+        and lead.status in (DocumentStatus.ready, DocumentStatus.failed)
+        and lead.page_count
+        and (lead.pages or 0) < lead.page_count
+    ):
+        # A page arriving after its document was read (a slow upload, the app in the background): the reading
+        # doesn't have it. Read again once the set is complete; until then the sweep waits for the pages to stop
+        # coming (`pipeline.reread_quiet`), so a slow upload is read again once, not once a page.
+        arrived = await session.scalar(
+            select(func.count()).select_from(Document).where(Document.user_id == user.id, Document.group_id == group)
+        )
+        if (arrived or 0) >= lead.page_count:
+            await reread(session, lead.id)
+        await session.refresh(document)
     return _out(document)
 
 
 @router.get("", response_model=list[DocumentOut])
-async def list_documents(session: SessionDep, user: CurrentUser) -> list[DocumentOut]:
-    rows = (await session.scalars(select(Document).where(Document.user_id == user.id).order_by(Document.created_at.desc()))).all()
-    return [_out(row) for row in rows]
+async def list_documents(
+    session: SessionDep,
+    user: CurrentUser,
+    brief: bool = False,
+    limit: Annotated[int | None, Query(ge=1, le=500)] = None,
+    before: datetime | None = None,
+) -> list[DocumentOut]:
+    """Every page row, newest first. `brief=true` leaves the readings out and never decrypts them: what the app asks
+    for when it only needs each page's id. `limit` with `before` (the last row's `created_at`) pages through an
+    account with years of documents; with neither, everything comes back, as before. A page's text layer is never
+    read for a list."""
+    query = select(Document).where(Document.user_id == user.id).options(defer(Document.text_layer))
+    if brief:
+        query = query.options(defer(Document.extracted))
+    if before is not None:
+        query = query.where(Document.created_at < before)
+    query = query.order_by(Document.created_at.desc(), Document.id.desc())
+    if limit is not None:
+        query = query.limit(limit)
+    rows = (await session.scalars(query)).all()
+    return [_out(row, brief=brief) for row in rows]
 
 
 @router.get("/{document_id}", response_model=DocumentOut)

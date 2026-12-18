@@ -31,13 +31,21 @@ struct NotificationSettingsView: View {
     @State private var status: UNAuthorizationStatus?
     @State private var pending: [UNNotificationRequest] = []
     @State private var testSent = false
+    /// Coming up and the test notification, on a page of their own (7 Dec), slid in over the settings.
+    @State private var showingUpcoming = false
 
     private let accent = Theme.Metric.orange
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button { dismiss() } label: {
+                Button {
+                    if showingUpcoming {
+                        withAnimation(.spring(duration: 0.42, bounce: 0.12)) { showingUpcoming = false }
+                    } else {
+                        dismiss()
+                    }
+                } label: {
                     Image(systemName: "arrow.left")
                         .font(Typography.button)
                         .foregroundStyle((photoTheme?.cream ?? Theme.ink))
@@ -50,6 +58,11 @@ struct NotificationSettingsView: View {
             }
             .padding(.horizontal, ScreenLayout.margin)
 
+            ZStack {
+            if showingUpcoming {
+                upcomingPage
+                    .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .trailing)).combined(with: .opacity))
+            } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Eyebrow("Settings", color: (photoTheme?.tone ?? Sky.myHealth.eyebrow))
@@ -109,48 +122,23 @@ struct NotificationSettingsView: View {
                         .padding(.vertical, 12)
                     }
 
-                    group("Coming up") {
-                        let next = pending.compactMap { request -> (Date, UNNotificationRequest)? in
-                            guard let date = Self.fireDate(request) else { return nil }
-                            return (date, request)
-                        }
-                        .sorted { $0.0 < $1.0 }
-                        .prefix(8)
-                        if next.isEmpty {
-                            Text(status == .denied ? "Nothing can be delivered while notifications are off in iOS Settings." : "Nothing scheduled right now.")
-                                .font(Typography.subtext)
-                                .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.vertical, 14)
-                        } else {
-                            ForEach(Array(next.enumerated()), id: \.offset) { index, item in
-                                if index > 0 { divider }
-                                upcoming(item.0, item.1)
+                    group("Scheduled") {
+                        Button {
+                            withAnimation(.spring(duration: 0.42, bounce: 0.12)) { showingUpcoming = true }
+                        } label: {
+                            HStack(spacing: 12) {
+                                label("calendar.badge.clock", tint: Theme.Card.metrics, title: "Coming up",
+                                      detail: "\(pending.count) scheduled · send a test notification")
+                                Spacer(minLength: 8)
+                                Image(systemName: "chevron.right")
+                                    .font(Typography.caption)
+                                    .foregroundStyle((photoTheme?.soft ?? Theme.subtle).opacity(0.7))
                             }
+                            .padding(.vertical, 12)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                     }
-
-                    // Shows "Sent" until the test has arrived (testSent clears after 4s), then resets.
-                    AsyncButton(
-                        label: testSent ? "Send another" : "Send a test notification",
-                        leadingSymbol: "paperplane.fill",
-                        tone: photoTheme.map { $0.cream.opacity(0.12) } ?? .white.opacity(0.75),
-                        ink: (photoTheme?.cream ?? Theme.ink),
-                        savingLine: "Sending…",
-                        savedLabel: "Sent",
-                        savedLine: "It arrives in a few seconds",
-                        action: { sendTest() }
-                    )
-                    .frame(maxWidth: .infinity)
-                    .disabled(status == .denied)
-                    .opacity(status == .denied ? 0.4 : 1)
-                    .padding(.top, 24)
-
-                    Text("Check alerts are worked out when you open Veya Health. iOS keeps up to 64 scheduled notifications, so medicine reminders cover about the next two weeks and refill each time you open the app.")
-                        .font(Typography.caption)
-                        .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 14)
                 }
                 .foregroundStyle((photoTheme?.cream ?? Theme.ink))
                 .padding(.horizontal, ScreenLayout.margin)
@@ -158,11 +146,15 @@ struct NotificationSettingsView: View {
                 .animation(.snappy, value: medicines)
                 .animation(.snappy, value: morning)
             }
+            .transition(.asymmetric(insertion: .move(edge: .leading), removal: .move(edge: .leading)).combined(with: .opacity))
+            }
+            }
+            .clipped()
             .scrollIndicators(.hidden)
         }
         .skyBackground(.myHealth)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .task { await refresh() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await refresh() } } }
         .onChange(of: medicines) { _, _ in changed() }
@@ -226,6 +218,75 @@ struct NotificationSettingsView: View {
         .accessibilityElement(children: .contain)
     }
 
+    /// Coming up (7 Dec, its own page): the next eight scheduled, then the test notification and the note.
+    private var upcomingPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Eyebrow("Notifications", color: (photoTheme?.tone ?? Sky.myHealth.eyebrow))
+                Text("Coming up")
+                    .font(Typography.heading)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.4)
+                    .padding(.top, 6)
+                    .accessibilityAddTraits(.isHeader)
+
+                    group("Next up") {
+                        let next = pending.compactMap { request -> (Date, UNNotificationRequest)? in
+                            guard let date = Self.fireDate(request) else { return nil }
+                            return (date, request)
+                        }
+                        .sorted { $0.0 < $1.0 }
+                        .prefix(8)
+                        if next.isEmpty {
+                            Text(status == .denied ? "Nothing can be delivered while notifications are off in iOS Settings." : "Nothing scheduled right now.")
+                                .font(Typography.subtext)
+                                .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.vertical, 14)
+                        } else {
+                            ForEach(Array(next.enumerated()), id: \.offset) { index, item in
+                                if index > 0 { divider }
+                                upcoming(item.0, item.1)
+                            }
+                        }
+                    }
+
+                    // Shows "Sent" until the test has arrived (testSent clears after 4s), then resets.
+                    AsyncButton(
+                        label: testSent ? "Send another" : "Send a test notification",
+                        leadingSymbol: "paperplane.fill",
+                        tone: photoTheme.map { $0.cream.opacity(0.12) } ?? .white.opacity(0.75),
+                        ink: (photoTheme?.cream ?? Theme.ink),
+                        savingLine: "Sending…",
+                        savedLabel: "Sent",
+                        savedLine: "It arrives in a few seconds",
+                        action: { sendTest() }
+                    )
+                    .frame(maxWidth: .infinity)
+                    .disabled(status == .denied)
+                    .opacity(status == .denied ? 0.4 : 1)
+                    .padding(.top, 24)
+
+                    Text("Check alerts are worked out when you open Veya Health. iOS keeps up to 64 scheduled notifications, so medicine reminders cover about the next two weeks and refill each time you open the app.")
+                        .font(Typography.caption)
+                        .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 14)
+            }
+            .foregroundStyle((photoTheme?.cream ?? Theme.ink))
+            .padding(.horizontal, ScreenLayout.margin)
+            .padding(.bottom, 36)
+        }
+        .scrollIndicators(.hidden)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 20).onEnded { value in
+                if value.startLocation.x < 40, value.translation.width > 80, abs(value.translation.height) < 80 {
+                    withAnimation(.spring(duration: 0.42, bounce: 0.12)) { showingUpcoming = false }
+                }
+            }
+        )
+    }
+
     private func actionButton(_ title: String, action: @escaping () -> Void) -> some View {
         AsyncButton(label: title, tone: (photoTheme?.cream ?? Theme.ink), stretches: true, instant: true, showsLine: false, compact: true) {
             action()
@@ -261,9 +322,11 @@ struct NotificationSettingsView: View {
 
     private func label(_ symbol: String, tint: Color, title: String, detail: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
+            // A tile in the photograph's light (Check reminders) gets a deep glyph: white on cream vanished (7 Dec).
+            let light = photoTheme.map { tint == $0.cream || tint == $0.tone || tint == $0.soft } ?? false
             Image(systemName: symbol)
                 .font(Typography.caption)
-                .foregroundStyle(.white)
+                .foregroundStyle(light ? (photoTheme?.deep ?? .white) : .white)
                 .frame(width: 34, height: 34)
                 .background(tint, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
@@ -285,42 +348,27 @@ struct NotificationSettingsView: View {
                 .font(Typography.caption)
                 .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
                 .contentTransition(.opacity)
-            HStack(spacing: 4) {
-                ForEach([0, 5, 10, 15], id: \.self) { minutes in
-                    let isOn = early == minutes
-                    Button {
-                        withAnimation(.snappy(duration: 0.3)) { early = minutes }
-                    } label: {
-                        Text(minutes == 0 ? "On time" : "\(minutes) min")
-                            .font(Typography.caption)
-                            .foregroundStyle(isOn ? Color.white : (photoTheme?.cream ?? Theme.ink))
-                            .lineLimit(1)
-                            .fixedSize()
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 40)
-                            .background {
-                                if isOn {
-                                    Capsule().fill(Theme.Card.medicines)
-                                }
-                            }
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(minutes == 0 ? "On time" : "\(minutes) minutes early")
-                    .accessibilityAddTraits(isOn ? .isSelected : [])
-                }
-            }
-            .padding(4)
-            .background((photoTheme.map { $0.cream.opacity(0.1) } ?? Color.white.opacity(0.7)), in: Capsule())
+            // The app's one kind of single-choice pills (7 Dec): Construct's ink drop glides to the new choice,
+            // stretching on the way and settling, with the drip, as everywhere else.
+            GlideChips(
+                chips: [0, 5, 10, 15].map { minutes in
+                    GlideChips.Chip(id: "\(minutes)", title: minutes == 0 ? "On time" : "\(minutes) min", color: photoTheme?.cream ?? Theme.Card.medicines)
+                },
+                selection: Binding(get: { "\(early)" }, set: { value in
+                    withAnimation(.snappy(duration: 0.3)) { early = Int(value) ?? 0 }
+                }),
+                margin: 0,
+                again: .stay
+            )
             .sensoryFeedback(.selection, trigger: early)
         }
     }
 
     private var morningTime: Binding<Date> {
         Binding(
-            get: { Calendar.current.date(bySettingHour: morningMinute / 60, minute: morningMinute % 60, second: 0, of: .now) ?? .now },
+            get: { Day.calendar.date(bySettingHour: morningMinute / 60, minute: morningMinute % 60, second: 0, of: .now) ?? .now },
             set: {
-                let parts = Calendar.current.dateComponents([.hour, .minute], from: $0)
+                let parts = Day.calendar.dateComponents([.hour, .minute], from: $0)
                 morningMinute = (parts.hour ?? 8) * 60 + (parts.minute ?? 0)
             }
         )
@@ -336,7 +384,7 @@ struct NotificationSettingsView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(request.content.title)
                     .font(Typography.subtext)
-                Text(Calendar.current.isDateInToday(date) ? "Today, \(date.formatted(date: .omitted, time: .shortened))" : date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))
+                Text(Day.calendar.isDateInToday(date) ? "Today, \(date.formatted(date: .omitted, time: .shortened))" : date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))
                     .font(Typography.caption)
                     .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
             }

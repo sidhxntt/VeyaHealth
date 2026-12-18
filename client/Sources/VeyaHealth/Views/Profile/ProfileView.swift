@@ -32,8 +32,9 @@ struct ProfileWatch: DynamicProperty {
     @AppStorage("mens.version") private var mens = 0
     @AppStorage("mind.version") private var mind = 0
     @AppStorage("fitness.version") private var fitness = 0
+    @AppStorage("doses.version") private var doses = 0
 
-    var stamp: String { "\(details.count)-\(details.hashValue)-\(height)-\(weight)-\(gender)-\(cycle)-\(mens)-\(mind)-\(fitness)" }
+    var stamp: String { "\(details.count)-\(details.hashValue)-\(height)-\(weight)-\(gender)-\(cycle)-\(mens)-\(mind)-\(fitness)-\(doses)" }
 }
 
 /// Where the profile lives (`UserDefaults`, via `@AppStorage`).
@@ -49,8 +50,9 @@ enum ProfileKeys {
 }
 
 /// Profile & Settings, from the memoji: the memoji in its score ring with the
-/// name and score, the body facts, then grouped glass lists (Health data,
-/// Privacy & data, About) and sign out. See DESIGN.md › Profile & Settings.
+/// name and score, the body facts, the health details' progress, then one row per
+/// section (Your health, Health data, Privacy & data, About), each opening its own
+/// page, and sign out. See DESIGN.md › Profile & Settings.
 struct ProfileView: View {
     /// On a photograph (DESIGN.md › Home › On the photograph): its light for the words, its glass.
     @Environment(\.photoTheme) private var photoTheme
@@ -58,6 +60,12 @@ struct ProfileView: View {
     var onSignOut: () -> Void = {}
     var onOpenNotifications: () -> Void = {}
     var onOpenHealthCard: () -> Void = {}
+    /// The Overall Health Profile, on the My Health tab.
+    var onOpenHealthProfile: () -> Void = {}
+    /// The weekly health magazine (the icon top right).
+    var onOpenMagazine: () -> Void = {}
+    // The health magazine's kept issue: its icon shows only once one has been fetched in the background.
+    @AppStorage(MagazineIssue.key) private var magazineIssue: Data?
 
     @ObserveInjection private var inject
     @Environment(\.dismiss) private var dismiss
@@ -73,8 +81,23 @@ struct ProfileView: View {
     @AppStorage(ProfileKeys.bloodGroup) private var bloodGroup = ""
     @AppStorage(ProfileKeys.watchConnected) private var watchConnected = false
     @AppStorage(HealthDetails.key) private var detailsJSON = ""
+    /// Edit cards: the arrow by My Health's and My Fitness's titles that shows or hides their cards.
+    @AppStorage(HiddenCards.editingKey) private var cardEditing = false
+    @AppStorage(FitnessHealth.key) private var fitnessHealthSync = false
+    @AppStorage(AppSounds.key) private var interfaceSounds = true
+    @AppStorage(DailyGoals.stepsKey) private var stepGoal: Double = 10_000
+    @AppStorage(DailyGoals.waterKey) private var waterGoal: Double = 2_400
+    /// Bumped when a glass size is picked, so the chips read the new value (they're stored per drink, `DrinkLimits`).
+    @State private var glassSizes = 0
+    /// Export my data: the file once it's written, for the share sheet.
+    @State private var exportFile: ExportFile?
+    @State private var exportFailed = false
+    /// The Health Card's finish: View profile's card cover takes the same background (7 Dec).
+    @AppStorage("healthCard.finish") private var cardFinishRaw = CardFinish.lilac.rawValue
 
     @State private var editing: ProfileEditSheet.Tab?
+    /// The section opened from the main list (7 Dec): its rows on a page of their own, slid in over the main one.
+    @State private var open: ProfileSection?
     @State private var notificationsOn: Bool?
     @State private var confirmingDelete = false
     @State private var confirmingSignOut = false
@@ -150,7 +173,7 @@ struct ProfileView: View {
     private var person: UserProfile {
         UserProfile(
             name: name,
-            birthday: birthday != 0 ? Date(timeIntervalSince1970: birthday) : nil,
+            birthday: Birthday.stored(birthday),
             heightCm: heightCm > 0 ? heightCm : nil,
             weightKg: weightKg > 0 ? weightKg : nil,
             bloodGroup: bloodGroup.isEmpty ? nil : bloodGroup,
@@ -164,7 +187,10 @@ struct ProfileView: View {
 
         VStack(spacing: 0) {
             HStack {
-                Button { dismiss() } label: {
+                Button {
+                    // Back from a section to the main list; from the main list, out of Profile.
+                    if open != nil { close() } else { dismiss() }
+                } label: {
                     Image(systemName: "arrow.left")
                         .font(Typography.button)
                         .foregroundStyle((photoTheme?.cream ?? Theme.ink))
@@ -174,110 +200,39 @@ struct ProfileView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
                 Spacer()
+                // The weekly health magazine: this week's health news and facts, with their sources.
+                if open == nil && AppConfig.shared.magazine && magazineIssue != nil {
+                    Button(action: onOpenMagazine) {
+                        Image(systemName: "newspaper")
+                            .font(Typography.button)
+                            .foregroundStyle((photoTheme?.cream ?? Theme.ink))
+                            .frame(width: 44, height: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("The Health Edit, this week's health magazine")
+                    .transition(.opacity)
+                }
             }
             .padding(.horizontal, ScreenLayout.margin)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    hero(profile)
-                    facts(person)
-                        .padding(.top, 16)
-                    completeness(person)
-                        .padding(.top, 10)
-
-                    group("Your health") {
-                        healthRows(person)
-                    }
-
-                    group("Health data") {
-                        toggleRow("heart.circle.fill", tint: CyclePhase.menstrual.color, title: "Women-friendly", detail: womenFriendlyDetail, isOn: womenFriendly)
-                        divider
-                        toggleRow("figure.stand", tint: MenStyle.accent, title: "Men-friendly", detail: menFriendlyDetail, isOn: menFriendly)
-                        divider
-                        toggleRow("figure.run", tint: FitnessStyle.accent, title: "My Fitness", detail: fitnessMode.wrappedValue ? "Workouts, food, weight and activity, next to My Health" : "Turn on for workouts, food and calories, weight and activity", isOn: fitnessMode)
-                        if fitnessMode.wrappedValue {
-                            divider
-                            row("target", tint: FitnessStyle.accent, title: "Fitness goal and targets", detail: "Goal, goal weight, calories, protein and Apple Health", value: (UserProfile.resolvedDetails(detailsJSON, gender: genderRaw).fitnessGoal ?? .keepFit).title) {
-                                fitnessSettings = true
-                            }
-                        }
-                        divider
-                        toggleRow("applewatch", tint: Theme.Card.metrics, title: "Apple Health and watch", detail: "Sleep, steps and heart rate in Daily Metrics", isOn: $watchConnected)
-                        divider
-                        row("bell.badge.fill", tint: Theme.Metric.orange, title: "Notifications", detail: "Reminders, alerts, timing and sound", value: notificationsOn.map { $0 ? "On" : "Off in iOS" } ?? "…", action: onOpenNotifications)
-                        divider
-                        row("sparkles", tint: Theme.Metric.purple, title: "Care+", detail: CareAdvisor.isAvailable ? "Answers and insights are written on your iPhone" : CareServer.isPaused ? "Care+ on Veya Health's servers is switched off for now" : "Answers come from Veya Health's servers until Apple Intelligence is on", value: CareAdvisor.isAvailable ? "On this iPhone" : CareServer.isPaused ? "Paused" : "Online", action: nil)
-                    }
-
-                    group("Privacy & data") {
-                        row("lock.shield.fill", tint: Theme.good, title: "Your data is encrypted", detail: "Notes, reports, prescriptions and logs are kept on this iPhone and in your Veya Health account, encrypted on our servers.", value: nil, action: nil)
-                        divider
-                        // With no passcode on the iPhone the lock can't work: the switch says so and stays off (AppLock).
-                        toggleRow("faceid", tint: (photoTheme?.cream ?? Theme.ink), title: AppLock.switchTitle, detail: AppLock.switchDetail, isOn: Binding(get: { lockOn && AppLock.canLock }, set: { value in
-                            Task { @MainActor in
-                                // Confirm it's you before turning it on or off.
-                                if await AppLock.confirm(turningOn: value) { lockOn = value }
-                            }
-                        }))
-                        .disabled(!AppLock.canLock)
-                        divider
-                        row("arrow.counterclockwise", tint: Theme.Metric.purple, title: clearedCare ? "Care+ notes cleared" : "Clear Care+ notes", detail: "Care+ writes its notes on insights again, fresh", value: nil) {
-                            CareTakes.shared.clear()
-                            withAnimation { clearedCare = true }
-                        }
-                        divider
-                        row("trash.fill", tint: Theme.Metric.red, title: "Delete all my data", detail: "Every record, log, plan and profile detail, here and in your account", value: nil, destructive: true) {
-                            confirmingDelete = true
-                        }
-                    }
-
-                    group("About") {
-                        ForEach(Array(LegalDocument.allCases.enumerated()), id: \.element) { index, document in
-                            if index > 0 { divider }
-                            row(document.symbol, tint: Theme.Card.myHealth, title: document.title, detail: nil, value: nil) {
-                                onOpenLegal(document)
-                            }
-                        }
-                        divider
-                        row("info.circle.fill", tint: (photoTheme?.soft ?? Theme.subtle), title: "Version", detail: nil, value: version, action: nil)
-                    }
-
-                    // Sends what's waiting first, so the question can say if anything would be lost.
-                    AsyncButton(label: checkingSync ? "Saving your changes\u{2026}" : "Sign out", leadingSymbol: "rectangle.portrait.and.arrow.right", tone: photoTheme?.cream ?? .white.opacity(0.75), ink: photoTheme?.deep ?? Theme.ink, instant: true, showsLine: false) {
-                        guard !checkingSync else { return }
-                        checkingSync = true
-                        unsynced = await SyncEngine.shared.pushBeforeSignOut()
-                        checkingSync = false
-                        confirmingSignOut = true
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 26)
-
-                    // On a photograph: the photograph's glass (no red block), the words a red light enough to read on the dark.
-                    AsyncButton(label: "Delete account", leadingSymbol: "person.crop.circle.badge.xmark", tone: photoTheme.map { $0.cream.opacity(0.1) } ?? Theme.Metric.red.opacity(0.1), ink: photoTheme == nil ? Theme.Metric.red : Theme.Metric.red.mix(with: .white, by: 0.3), instant: true, showsLine: false) {
-                        deletingAccount = true
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 10)
-                    .accessibilityHint("Explains what's removed, then asks you to confirm")
-
-                    Text("Veya Health gives general information, not medical advice.")
-                        .font(Typography.caption)
-                        .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 14)
+            ZStack {
+                // The main page stays in place under a section (faded out, not removed), so its list is where it
+                // was left when you come back: it used to be rebuilt at the top each time (18 Dec).
+                mainPage(profile, person: person)
+                    .opacity(open == nil ? 1 : 0)
+                    .allowsHitTesting(open == nil)
+                    .accessibilityHidden(open != nil)
+                if let open {
+                    sectionPage(open, person: person)
+                        .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .trailing)).combined(with: .opacity))
                 }
-                .foregroundStyle((photoTheme?.cream ?? Theme.ink))
-                .padding(.horizontal, ScreenLayout.margin)
-                .padding(.bottom, 32)
             }
-            .scrollIndicators(.hidden)
+            .clipped()
         }
         .skyBackground(.myHealth)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .sheet(isPresented: $deletingAccount) {
             // The sheet deletes the account on the server itself (its confirm pop); then this iPhone is cleared.
             DeleteAccountSheet(name: name, onDeleted: {
@@ -288,6 +243,10 @@ struct ProfileView: View {
                 .photoSheet(photoTheme)
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(32)
+        }
+        .sheet(item: $exportFile) { file in
+            ShareSheet(items: [file.url])
+                .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $fitnessSettings) {
             FitnessSettingsSheet()
@@ -329,6 +288,399 @@ struct ProfileView: View {
         .enableInjection()
     }
 
+    // MARK: Pages (7 Dec: main sections, each opening its own list)
+
+    private func show(_ section: ProfileSection) {
+        withAnimation(.spring(duration: 0.42, bounce: 0.12)) { open = section }
+    }
+
+    /// Back one page: Your health opens from Profile, so it goes back there; the rest to the main list.
+    private func close() {
+        withAnimation(.spring(duration: 0.42, bounce: 0.12)) { open = open?.parent }
+    }
+
+    /// Who you are at a glance, then one row per section and sign out.
+    private func mainPage(_ profile: CrossProfile, person: UserProfile) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                hero(profile)
+                facts(person)
+                    .padding(.top, 16)
+                completeness(person)
+                    .padding(.top, 10)
+
+                group("Settings") {
+                    ForEach(Array(ProfileSection.main.enumerated()), id: \.element) { index, section in
+                        if index > 0 { divider }
+                        row(section.symbol, tint: section.tint, title: section.title, detail: section.detail, value: nil) {
+                            show(section)
+                        }
+                        // Notifications on the main list (7 Dec), after Profile: straight to its own screen.
+                        if section == .profile {
+                            divider
+                            row("bell.badge.fill", tint: Theme.Metric.orange, title: "Notifications", detail: "Reminders, alerts, timing and sound", value: notificationsOn.map { $0 ? "On" : "Off in iOS" } ?? "…", action: onOpenNotifications)
+                        }
+                    }
+                }
+
+                // Sends what's waiting first, so the question can say if anything would be lost.
+                AsyncButton(label: checkingSync ? "Saving your changes\u{2026}" : "Sign out", leadingSymbol: "rectangle.portrait.and.arrow.right", tone: photoTheme?.cream ?? .white.opacity(0.75), ink: photoTheme?.deep ?? Theme.ink, instant: true, showsLine: false) {
+                    guard !checkingSync else { return }
+                    checkingSync = true
+                    unsynced = await SyncEngine.shared.pushBeforeSignOut()
+                    checkingSync = false
+                    confirmingSignOut = true
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 26)
+
+                Text("Veya Health gives general information, not medical advice.")
+                    .font(Typography.caption)
+                    .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 14)
+            }
+            .foregroundStyle((photoTheme?.cream ?? Theme.ink))
+            .padding(.horizontal, ScreenLayout.margin)
+            .padding(.bottom, 32)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    /// A section's own page: its title, then its rows in one glass list. A swipe from the left edge goes back.
+    private func sectionPage(_ section: ProfileSection, person: UserProfile) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(section.title)
+                    .font(Typography.heading)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.top, 4)
+                Text(section.detail)
+                    .font(Typography.subtext)
+                    .foregroundStyle(photoTheme?.soft ?? Theme.subtle)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 6)
+                if section == .health {
+                    completeness(person)
+                        .padding(.top, 18)
+                }
+                if section == .view {
+                    // Who you are as Construct's profile card (7 Dec): a chip with your memoji and name that
+                    // grows into the card. Tap to fold it, tap the chip to open it again.
+                    profileCard(person)
+                        .padding(.top, 18)
+                    // The health details too (7 Dec), shown as they are. No edit button here: Profile's Edit profile changes them.
+                    group("Health details · \(person.answered) of \(person.checklist.count) added") {
+                        healthRows(person, readOnly: true, blood: false)
+                    }
+                } else if section == .connections {
+                    // Apple Health, Care+ and the ways to sign in, as three lists (7 Dec audit).
+                    group("Apple Health") { appleHealthRows }
+                    group("Care+") { careRows }
+                    Text("Sign-in")
+                        .font(Typography.eyebrow)
+                        .eyebrowStyle()
+                        .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
+                        .padding(.leading, 6)
+                        .padding(.top, 26)
+                        .padding(.bottom, 10)
+                        .accessibilityAddTraits(.isHeader)
+                    SignInLinks(accent: Theme.Card.metrics)
+                } else if section == .goals {
+                    goalsPage
+                } else if section == .credits {
+                    VStack(alignment: .leading, spacing: 0) { creditRows }
+                        .padding(.horizontal, 14)
+                        .adaptiveGlass(radius: 24, shadow: false)
+                        .padding(.top, 18)
+                } else {
+                    VStack(spacing: 0) { sectionRows(section, person: person) }
+                        .padding(.horizontal, 14)
+                        .adaptiveGlass(radius: 24, shadow: false)
+                        .padding(.top, 18)
+                }
+            }
+            .foregroundStyle((photoTheme?.cream ?? Theme.ink))
+            .padding(.horizontal, ScreenLayout.margin)
+            .padding(.bottom, 32)
+        }
+        .scrollIndicators(.hidden)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 20).onEnded { value in
+                if value.startLocation.x < 40, value.translation.width > 80, abs(value.translation.height) < 80 { close() }
+            }
+        )
+    }
+
+    @ViewBuilder private func sectionRows(_ section: ProfileSection, person: UserProfile) -> some View {
+        switch section {
+        case .profile:
+            row("person.text.rectangle", tint: Theme.Card.metrics, title: "View profile", detail: "Everything about you at a glance", value: nil) {
+                show(.view)
+            }
+            divider
+            row("heart.text.clipboard.fill", tint: Theme.Card.labs, title: "Health Profile", detail: "Your score and what's connected across your records", value: nil, action: onOpenHealthProfile)
+            divider
+            row("pencil", tint: Theme.Card.myHealth, title: "Edit profile", detail: "Name, sex at birth, birthday, height and weight", value: nil) {
+                editing = .about
+            }
+            divider
+            row("person.text.rectangle.fill", tint: Theme.Metric.red, title: "Your Health Card", detail: "Your key health details, ready to show or share", value: nil, action: onOpenHealthCard)
+            divider
+            row("heart.text.square.fill", tint: Theme.Metric.red, title: "Your health", detail: ProfileSection.health.detail,
+                value: "\(person.answered) of \(person.checklist.count)") {
+                show(.health)
+            }
+        case .health:
+            healthRows(person)
+        case .view:
+            viewRows(person)
+        case .features:
+            featureRows
+        case .privacy:
+            privacyRows
+        case .about:
+            aboutRows
+        case .connections, .goals, .credits:
+            EmptyView()
+        }
+    }
+
+    /// The card's line and readings: sex, age and birthday under the name; height, weight, BMI and blood group.
+    private func profileCard(_ person: UserProfile) -> some View {
+        let born = Birthday.stored(birthday)
+        let age = born.flatMap { Day.calendar.dateComponents([.year], from: $0, to: .now).year }
+        let line = [person.details.sex?.title, age.map { "\($0)" }, born.map { "born \($0.formatted(.dateTime.day().month(.wide).year()))" }]
+            .compactMap { $0 }.joined(separator: " · ")
+        return ProfileCard(
+            name: name.isEmpty ? "You" : name,
+            line: line.isEmpty ? "Add your details in Edit profile" : line,
+            stats: [
+                .init(value: heightCm > 0 ? "\(heightCm)" : "–", label: "Height, cm"),
+                .init(value: weightKg > 0 ? weightKg.formatted(.number.precision(.fractionLength(0...1))) : "–", label: "Weight, kg"),
+                .init(value: person.bmi.map { $0.formatted(.number.precision(.fractionLength(1))) } ?? "–",
+                      label: person.bmi.map { "BMI · " + UserProfile.band(bmi: $0).capitalized(with: nil).replacingOccurrences(of: " Range", with: "") } ?? "BMI"),
+                .init(value: bloodGroup.isEmpty ? "–" : bloodGroup, label: "Blood"),
+            ],
+            coverMesh: (CardFinish(rawValue: cardFinishRaw) ?? .lilac).mesh
+        )
+    }
+
+    /// View profile (7 Dec): who you are, read only; "Add" where something isn't set.
+    @ViewBuilder private func viewRows(_ person: UserProfile) -> some View {
+        let d = person.details
+        let born = Birthday.stored(birthday)
+        let age = born.flatMap { Day.calendar.dateComponents([.year], from: $0, to: .now).year }
+        row("person.fill", tint: Theme.Card.metrics, title: "Name", detail: nil, value: name.isEmpty ? "Add" : name, action: nil)
+        divider
+        row("figure.stand", tint: Theme.Card.myHealth, title: "Sex at birth", detail: nil, value: d.sex?.title ?? "Add", action: nil)
+        divider
+        row("calendar", tint: Theme.Metric.orange, title: "Birthday", detail: nil,
+            value: born.map { "\($0.formatted(.dateTime.day().month(.wide).year()))\(age.map { " · \($0)" } ?? "")" } ?? "Add", action: nil)
+        divider
+        row("ruler.fill", tint: Theme.Metric.blue, title: "Height", detail: nil, value: heightCm > 0 ? "\(heightCm) cm" : "Add", action: nil)
+        divider
+        row("scalemass.fill", tint: Theme.Metric.purple, title: "Weight", detail: nil,
+            value: weightKg > 0 ? "\(weightKg.formatted(.number.precision(.fractionLength(0...1)))) kg" : "Add", action: nil)
+        divider
+        row("gauge.with.dots.needle.50percent", tint: Theme.good, title: "BMI", detail: nil,
+            value: person.bmi.map { "\($0.formatted(.number.precision(.fractionLength(1)))) · \(UserProfile.band(bmi: $0).capitalized(with: nil).replacingOccurrences(of: " Range", with: ""))" } ?? "Add", action: nil)
+        divider
+        row("drop.fill", tint: Theme.Metric.red, title: "Blood group", detail: nil, value: bloodGroup.isEmpty ? "Add" : bloodGroup, action: nil)
+    }
+
+    /// Features (7 Dec audit): what the app shows and how it sounds.
+    @ViewBuilder private var featureRows: some View {
+            toggleRow("heart.circle.fill", tint: CyclePhase.menstrual.color, title: "Women-friendly", detail: womenFriendlyDetail, isOn: womenFriendly)
+            divider
+            toggleRow("figure.stand", tint: MenStyle.accent, title: "Men-friendly", detail: menFriendlyDetail, isOn: menFriendly)
+            divider
+            toggleRow("figure.run", tint: FitnessStyle.accent, title: "My Fitness", detail: fitnessMode.wrappedValue ? "Workouts, food, weight and activity, next to My Health" : "Turn on for workouts, food and calories, weight and activity", isOn: fitnessMode)
+            if fitnessMode.wrappedValue {
+                divider
+                row("target", tint: FitnessStyle.accent, title: "Fitness goal and targets", detail: "Goal, goal weight, calories and protein", value: (UserProfile.resolvedDetails(detailsJSON, gender: genderRaw).fitnessGoal ?? .keepFit).title) {
+                    fitnessSettings = true
+                }
+            }
+            divider
+            row("flag.checkered", tint: Theme.good, title: "Daily goals", detail: "Steps and water a day",
+                value: "\(Int(DailyGoals.steps).formatted()) · \(Self.litres(DailyGoals.waterMl))") {
+                show(.goals)
+            }
+            divider
+            toggleRow("rectangle.3.group.fill", tint: Theme.Card.myHealth, title: "Edit cards", detail: cardEditing ? "An arrow by My Health and My Fitness shows or hides their cards" : "Turn on to show or hide the cards on My Health and My Fitness", isOn: $cardEditing)
+            divider
+            toggleRow("speaker.wave.2.fill", tint: Theme.Metric.orange, title: "Interface sounds", detail: interfaceSounds ? "Taps, ticks and chimes as you use the app. Haptics follow iOS's own setting" : "The app is silent; notifications keep their own sound setting", isOn: $interfaceSounds)
+    }
+
+    /// Connections › Apple Health: Daily Metrics' reading, My Fitness's food and weight, and where permission lives.
+    @ViewBuilder private var appleHealthRows: some View {
+            // Turning it on asks Apple Health at once (7 Dec: it only flipped the switch, and the sheet waited for
+            // Daily Metrics); turning it off forgets what was read straight away.
+            toggleRow("applewatch", tint: Theme.Card.metrics, title: "Daily Metrics", detail: watchConnected && !MetricsData.shared.isReal ? "On, but nothing has come from Apple Health yet. Check Manage access in Health, below." : "Reads sleep, activity, heart and more from Apple Health and your watch", isOn: Binding(
+                get: { watchConnected },
+                set: { value in
+                    watchConnected = value
+                    if value {
+                        Task { @MainActor in _ = await HealthReadings.connect() }
+                    } else {
+                        MetricsData.shared.forgetAppleHealth()
+                    }
+                }
+            ))
+            if fitnessMode.wrappedValue {
+                divider
+                toggleRow("fork.knife", tint: FitnessStyle.accent, title: "Food and weight", detail: "My Fitness saves what you log to Apple Health, and brings in food from other apps and weigh-ins from a smart scale", isOn: Binding(
+                    get: { fitnessHealthSync },
+                    set: { value in
+                        if value {
+                            Task { @MainActor in
+                                let status = await FitnessHealth.connect()
+                                fitnessHealthSync = status == .allowed || status == .partly
+                            }
+                        } else {
+                            fitnessHealthSync = false
+                        }
+                    }
+                ))
+            }
+            divider
+            row("heart.text.square", tint: Theme.Metric.red, title: "Manage access in Health", detail: "What Veya Health may read and save is changed in the Health app", value: nil) {
+                if let url = URL(string: "x-apple-health://") { UIApplication.shared.open(url) }
+            }
+    }
+
+    /// Connections › Care+: where answers are written, and starting its notes afresh.
+    @ViewBuilder private var careRows: some View {
+            row("sparkles", tint: Theme.Metric.purple, title: "Care+", detail: CareAdvisor.isAvailable ? "Answers and insights are written on your iPhone" : CareServer.isPaused ? "Care+ on Veya Health's servers is switched off for now" : "Answers come from Veya Health's servers until Apple Intelligence is on", value: CareAdvisor.isAvailable ? "On this iPhone" : CareServer.isPaused ? "Paused" : "Online", action: nil)
+            divider
+            row("arrow.counterclockwise", tint: Theme.Metric.purple, title: clearedCare ? "Care+ notes cleared" : "Clear Care+ notes", detail: "Care+ writes its notes on insights again, fresh", value: nil) {
+                CareTakes.shared.clear()
+                withAnimation { clearedCare = true }
+            }
+    }
+
+    /// Daily goals (Features): steps and water a day, as the app's ink-drop chips.
+    private var goalsPage: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            group("Steps a day") {
+                GlideChips(
+                    chips: DailyGoals.stepChoices.map { GlideChips.Chip(id: "\(Int($0))", title: Int($0).formatted(), color: photoTheme?.cream ?? Theme.good) },
+                    selection: Binding(get: { "\(Int(DailyGoals.steps))" }, set: { stepGoal = Double($0) ?? 10_000 }),
+                    margin: 0, again: .stay
+                )
+                .padding(.vertical, 12)
+            }
+            group("Water a day") {
+                GlideChips(
+                    chips: DailyGoals.waterChoices.map { GlideChips.Chip(id: "\(Int($0))", title: Self.litres($0), color: photoTheme?.cream ?? Theme.Card.metrics) },
+                    selection: Binding(get: { "\(Int(DailyGoals.waterMl))" }, set: { waterGoal = Double($0) ?? 2_400 }),
+                    margin: 0, again: .stay
+                )
+                .padding(.vertical, 12)
+            }
+            // How much each drink's small glass on Water holds, on Construct's bead rail (a bead a step): how full
+            // it looks, and how much can be moved into it.
+            group("Glass sizes on Water") {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Drink.allCases) { drink in
+                        let _ = glassSizes
+                        let beads = DrinkLimits.count(drink)
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(drink.title)
+                                .font(Typography.subtext)
+                            Spacer()
+                            Text(DrinkLimits.label(Double(beads) * DrinkLimits.step(drink)))
+                                .font(Typography.subtext)
+                                .monospacedDigit()
+                                .contentTransition(.numericText())
+                                .foregroundStyle(photoTheme?.cream ?? Theme.ink)
+                        }
+                        .padding(.top, 14)
+                        BeadRail(value: beads, count: DrinkLimits.beads(drink), tone: Theme.Card.metrics,
+                                 label: "\(drink.title) glass", minimum: 1,
+                                 spoken: { DrinkLimits.label(Double($0) * DrinkLimits.step(drink)) }) { picked in
+                            DrinkLimits.set(drink, Double(picked) * DrinkLimits.step(drink))
+                            withAnimation(.snappy) { glassSizes += 1 }
+                        }
+                        .padding(.top, 8)
+                    }
+                }
+                .padding(.bottom, 14)
+            }
+            Text("Activity, the Health Profile and Water measure against these. Glass sizes set how full each drink's glass on Water looks and how much can be moved into it. Sleep's goal comes from your bedtime and wake time in Your health; calories and protein from My Fitness.")
+                .font(Typography.caption)
+                .foregroundStyle(photoTheme?.soft ?? Theme.subtle)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 14)
+        }
+    }
+
+    /// About › Credits: the designs, models and art the app is made with.
+    @ViewBuilder private var creditRows: some View {
+            row("square.stack.3d.up.fill", tint: Theme.Card.myHealth, title: "Construct Design", detail: "Many of the app's moving parts and screens are ported from Construct Design by Tobia Donadon", value: nil, action: nil)
+            divider
+            row("figure.strengthtraining.traditional", tint: FitnessStyle.accent, title: "MakeHuman", detail: "The exercise demos' figures are built on MakeHuman's CC0 base mesh, rendered in Blender", value: nil, action: nil)
+            divider
+            row("sparkles.rectangle.stack.fill", tint: Theme.Metric.orange, title: "Lottie", detail: "Animations play with Airbnb's Lottie (Apache 2.0)", value: nil, action: nil)
+            divider
+            row("applelogo", tint: (photoTheme?.soft ?? Theme.subtle), title: "Apple", detail: "SF Pro and SF Compact type, SF Symbols, HealthKit and Apple Intelligence", value: nil, action: nil)
+    }
+
+    /// "2.4 L", "1.5 L".
+    static func litres(_ ml: Double) -> String {
+        "\((ml / 1000).formatted(.number.precision(.fractionLength(0...1)))) L"
+    }
+
+    @ViewBuilder private var privacyRows: some View {
+            row("lock.shield.fill", tint: Theme.good, title: "Your data is encrypted", detail: "Notes, reports, prescriptions and logs are kept on this iPhone and in your Veya Health account, encrypted on our servers.", value: nil, action: nil)
+            divider
+            // With no passcode on the iPhone the lock can't work: the switch says so and stays off (AppLock).
+            toggleRow("faceid", tint: (photoTheme?.cream ?? Theme.ink), title: AppLock.switchTitle, detail: AppLock.switchDetail, isOn: Binding(get: { lockOn && AppLock.canLock }, set: { value in
+                Task { @MainActor in
+                    // Confirm it's you before turning it on or off.
+                    if await AppLock.confirm(turningOn: value) { lockOn = value }
+                }
+            }))
+            .disabled(!AppLock.canLock)
+            divider
+            row("square.and.arrow.up.fill", tint: Theme.Card.metrics, title: exportFailed ? "Couldn't export, try again" : "Export my data", detail: "Everything in your account as one file to keep or share", value: nil) {
+                do {
+                    exportFile = ExportFile(url: try DataExport.file(in: context))
+                    exportFailed = false
+                } catch {
+                    exportFailed = true
+                }
+            }
+            divider
+            row("trash.fill", tint: Theme.Metric.red, title: "Delete all my data", detail: "Every record, log, plan and profile detail, here and in your account", value: nil, destructive: true) {
+                confirmingDelete = true
+            }
+            divider
+            row("person.crop.circle.badge.xmark", tint: Theme.Metric.red, title: "Delete account", detail: "Your account and everything in it, for good. Explains what's removed first", value: nil, destructive: true) {
+                deletingAccount = true
+            }
+    }
+
+    @ViewBuilder private var aboutRows: some View {
+            ForEach(Array(LegalDocument.allCases.enumerated()), id: \.element) { index, document in
+                if index > 0 { divider }
+                row(document.symbol, tint: Theme.Card.myHealth, title: document.title, detail: nil, value: nil) {
+                    onOpenLegal(document)
+                }
+            }
+            divider
+            row("heart.circle.fill", tint: Theme.Card.myHealth, title: "Credits", detail: "The designs, models and art Veya Health is made with", value: nil) {
+                show(.credits)
+            }
+            divider
+            row("info.circle.fill", tint: (photoTheme?.soft ?? Theme.subtle), title: "Version", detail: nil, value: version, action: nil)
+    }
+
     // MARK: Pieces
 
     private func hero(_ profile: CrossProfile) -> some View {
@@ -349,32 +701,18 @@ struct ProfileView: View {
             Text("Health score \(profile.score) · \(profile.band)")
                 .font(Typography.subtext)
                 .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
-            // Edit profile and the Health Card side by side (stacked with large text).
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { heroButtons }
-                VStack(spacing: 10) { heroButtons }
-            }
-            .padding(.top, 2)
+            // (Edit profile and the Health Card buttons were here; they're rows on Profile's page now, 7 Dec.)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 4)
     }
 
-    @ViewBuilder
-    private var heroButtons: some View {
-        AsyncButton(label: "Edit profile", leadingSymbol: "pencil", tone: (photoTheme?.cream ?? Theme.ink), instant: true, showsLine: false, compact: true) {
-            editing = .about
-        }
-        AsyncButton(label: "Health Card", leadingSymbol: "person.text.rectangle.fill", tone: .white, ink: (photoTheme?.cream ?? Theme.ink), instant: true, showsLine: false, compact: true) {
-            onOpenHealthCard()
-        }
-    }
 
     /// Age, height, weight and BMI; "Add" where they're not set.
     private func facts(_ person: UserProfile) -> some View {
         let age: String = {
-            guard birthday != 0 else { return "Add" }
-            let years = Calendar.current.dateComponents([.year], from: Date(timeIntervalSince1970: birthday), to: .now).year ?? 0
+            guard let born = Birthday.stored(birthday) else { return "Add" }
+            let years = Birthday.age(born)
             return "\(years)"
         }()
         return HStack(spacing: 0) {
@@ -401,7 +739,7 @@ struct ProfileView: View {
         return Button { editing = tab(for: next) } label: {
             HStack(spacing: 14) {
                 ZStack {
-                    ProgressRing(progress: person.completeness, lineWidth: 5, color: (photoTheme?.tone ?? Sky.myHealth.eyebrow), track: .white.opacity(0.7))
+                    ProgressRing(progress: person.completeness, lineWidth: 5, color: Theme.Depth.metrics.light, track: .white.opacity(0.7))
                     Text("\(Int((person.completeness * 100).rounded()))%")
                         .font(Typography.caption)
                 }
@@ -438,36 +776,38 @@ struct ProfileView: View {
     }
 
     /// The health details at a glance; each opens its Edit profile tab.
-    @ViewBuilder private func healthRows(_ person: UserProfile) -> some View {
+    @ViewBuilder private func healthRows(_ person: UserProfile, readOnly: Bool = false, blood: Bool = true) -> some View {
         let d = person.details
         let conditions = (d.conditions ?? []).map(\.title).sorted() + (d.otherConditions ?? [])
         let allergies = (d.medicineAllergies ?? []) + (d.otherAllergies ?? [])
         let lifestyle = [d.activity?.title, d.work?.title ?? d.otherWork, d.diet?.title ?? d.otherDiet, d.smoking.map { $0 == .yes ? "Smokes" : $0 == .sometimes ? "Smokes sometimes" : $0 == .quit ? "Quit smoking" : "Never smoked" }, d.alcohol.map { $0 == .none ? "No alcohol" : "Alcohol \($0.title.lowercased())" }].compactMap { $0 }
         let contacts = [d.doctorName.map { "Doctor: \($0)" }, d.emergencyName.map { "Emergency: \($0)" }].compactMap { $0 }
 
-        healthRow("cross.case.fill", tint: Theme.Metric.red, title: "Conditions", summary: conditions.isEmpty ? (d.conditions == nil ? nil : "None") : conditions.joined(separator: ", "), tab: .health)
+        healthRow("cross.case.fill", tint: Theme.Metric.red, title: "Conditions", summary: conditions.isEmpty ? (d.conditions == nil ? nil : "None") : conditions.joined(separator: ", "), tab: .health, readOnly: readOnly)
         divider
-        healthRow("bandage.fill", tint: Theme.Metric.orange, title: "Injuries and body limits", summary: listed(d.injuries.map { $0.map(\.title).sorted() }, d.otherInjuries), tab: .health)
+        healthRow("bandage.fill", tint: Theme.Metric.orange, title: "Injuries and body limits", summary: listed(d.injuries.map { $0.map(\.title).sorted() }, d.otherInjuries), tab: .health, readOnly: readOnly)
         divider
-        healthRow("allergens", tint: Theme.Metric.purple, title: "Allergies", summary: allergies.isEmpty ? (d.medicineAllergies == nil && d.otherAllergies == nil ? nil : "None") : allergies.joined(separator: ", "), tab: .health)
+        healthRow("allergens", tint: Theme.Metric.purple, title: "Allergies", summary: allergies.isEmpty ? (d.medicineAllergies == nil && d.otherAllergies == nil ? nil : "None") : allergies.joined(separator: ", "), tab: .health, readOnly: readOnly)
         if person.womensHealthEnabled {
             divider
             healthRow("figure.stand.dress", tint: Theme.Card.labs, title: "Women's health", summary: person.stage.map { stage in
                 [stage.title, d.contraception.flatMap { $0 == .nothing ? nil : $0.title }].compactMap { $0 }.joined(separator: " · ")
-            }, tab: .health)
+            }, tab: .health, readOnly: readOnly)
         }
         divider
-        healthRow("person.2.fill", tint: Theme.Card.metrics, title: "Family history", summary: listed(d.family.map { $0.map(\.title).sorted() }, d.otherFamily), tab: .health)
+        healthRow("person.2.fill", tint: Theme.Card.metrics, title: "Family history", summary: listed(d.family.map { $0.map(\.title).sorted() }, d.otherFamily), tab: .health, readOnly: readOnly)
         divider
-        healthRow("target", tint: Theme.good, title: "Main focus", summary: listed(d.focus.map { $0.map(\.title) }, d.otherFocus, none: nil, separator: " and "), tab: .lifestyle)
+        healthRow("target", tint: Theme.good, title: "Main focus", summary: listed(d.focus.map { $0.map(\.title) }, d.otherFocus, none: nil, separator: " and "), tab: .lifestyle, readOnly: readOnly)
         divider
-        healthRow("figure.walk", tint: Theme.Card.symptoms, title: "Lifestyle", summary: lifestyle.isEmpty ? nil : lifestyle.joined(separator: " · "), tab: .lifestyle)
+        healthRow("figure.walk", tint: Theme.Card.symptoms, title: "Lifestyle", summary: lifestyle.isEmpty ? nil : lifestyle.joined(separator: " · "), tab: .lifestyle, readOnly: readOnly)
         divider
-        healthRow("moon.zzz.fill", tint: Theme.Card.metrics, title: "Sleep", summary: d.bedtime.flatMap { bed in d.wakeTime.map { "\(UserProfile.clock(bed)) to \(UserProfile.clock($0))" } }, tab: .lifestyle)
+        healthRow("moon.zzz.fill", tint: Theme.Card.metrics, title: "Sleep", summary: d.bedtime.flatMap { bed in d.wakeTime.map { "\(UserProfile.clock(bed)) to \(UserProfile.clock($0))" } }, tab: .lifestyle, readOnly: readOnly)
         divider
-        healthRow("drop.fill", tint: Theme.Metric.red, title: "Blood group", summary: person.bloodGroup, tab: .about)
+        if blood {
+        healthRow("drop.fill", tint: Theme.Metric.red, title: "Blood group", summary: person.bloodGroup, tab: .about, readOnly: readOnly)
+        }
         divider
-        healthRow("phone.fill", tint: Theme.good, title: "Care contacts", summary: contacts.isEmpty ? nil : contacts.joined(separator: " · "), tab: .lifestyle)
+        healthRow("phone.fill", tint: Theme.good, title: "Care contacts", summary: contacts.isEmpty ? nil : contacts.joined(separator: " · "), tab: .lifestyle, readOnly: readOnly)
     }
 
     /// A list answer with your own entries: nil when unanswered, "None" when none.
@@ -477,9 +817,14 @@ struct ProfileView: View {
         return picked == nil ? nil : none
     }
 
-    private func healthRow(_ symbol: String, tint: Color, title: String, summary: String?, tab: ProfileEditSheet.Tab) -> some View {
-        row(symbol, tint: tint, title: title, detail: summary, value: summary == nil ? "Add" : nil) {
-            editing = tab
+    /// A health detail: tap to edit it, or just shown (View profile).
+    @ViewBuilder private func healthRow(_ symbol: String, tint: Color, title: String, summary: String?, tab: ProfileEditSheet.Tab, readOnly: Bool = false) -> some View {
+        if readOnly {
+            row(symbol, tint: tint, title: title, detail: summary, value: summary == nil ? "Not added" : nil, action: nil)
+        } else {
+            row(symbol, tint: tint, title: title, detail: summary, value: summary == nil ? "Add" : nil) {
+                editing = tab
+            }
         }
     }
 
@@ -605,7 +950,17 @@ struct ProfileView: View {
         guard signOut else {
             // Each record's deletion is noted first, so sync deletes the same records in the account.
             SyncEngine.shared.markEverythingDeleted(in: context)
-            return clearDevice()
+            clearDevice()
+            // Offline, the deletions wait on this iPhone. Say so: deleting the app now would leave the account as it was.
+            Task { @MainActor in
+                let waiting = await SyncEngine.shared.pushBeforeSignOut()
+                if waiting > 0 {
+                    Toasts.shared.warning("Not deleted from your account yet",
+                                          "Veya Health can\u{2019}t be reached. Keep the app installed and open it once you\u{2019}re online to finish.",
+                                          id: "delete-all-pending")
+                }
+            }
+            return
         }
         Task { @MainActor in
             do {
@@ -649,7 +1004,8 @@ struct ProfileView: View {
         LocalNotifications.removeAll()
         CareTakes.shared.clear()
         let defaults = UserDefaults.standard
-        for key in [ProfileKeys.name, ProfileKeys.gender, ProfileKeys.birthday, ProfileKeys.heightCm, ProfileKeys.weightKg, ProfileKeys.bloodGroup, ProfileKeys.watchConnected, HealthDetails.key, "healthCard.finish", NotificationPrefs.earlyKey, NotificationPrefs.morningMinuteKey, NotificationPrefs.soundKey, "onboarding.done", AppLock.key, "cycle.summary", "mens.summary", "mind.summary", "fitness.summary", MoodBoosters.key, FoodFavourites.key, FitnessHealth.key, "checks.fired", "checks.fired.local", "fitness.healthProblem", "fitness.skippedWeighIns"] + NotificationPrefs.Kind.allCases.map(\.key) {
+        for key in [ProfileKeys.name, ProfileKeys.gender, ProfileKeys.birthday, ProfileKeys.heightCm, ProfileKeys.weightKg, ProfileKeys.bloodGroup, ProfileKeys.watchConnected, HealthDetails.key, "healthCard.finish", NotificationPrefs.earlyKey, NotificationPrefs.morningMinuteKey, NotificationPrefs.soundKey, "onboarding.done", AppLock.key, "cycle.summary", "mens.summary", "mind.summary", "fitness.summary", MoodBoosters.key, FoodFavourites.key, FitnessHealth.key, "checks.fired", "checks.fired.local", "fitness.healthProblem", "fitness.skippedWeighIns",
+                    HiddenCards.myHealthKey, HiddenCards.myFitnessKey, HiddenCards.editingKey, AppSounds.key, DailyGoals.stepsKey, DailyGoals.waterKey] + NotificationPrefs.Kind.allCases.map(\.key) {
             defaults.removeObject(forKey: key)
         }
         clearedCare = false
@@ -746,7 +1102,7 @@ private struct DeleteAccountSheet: View {
         }
         .scrollIndicators(.hidden)
         .skyBackground(.myHealth)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
     }
 
     private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -776,4 +1132,98 @@ private struct DeleteAccountSheet: View {
         }
         .accessibilityElement(children: .combine)
     }
+}
+
+/// Profile's main sections (7 Dec): each a row on the main list that opens its own page.
+enum ProfileSection: String, CaseIterable, Identifiable {
+    /// The main list (7 Dec audit): Profile, then Notifications (a row of its own), Features, Connections,
+    /// Privacy & data and About. Your profile and Your health open from Profile, Daily goals from Features,
+    /// Credits from About.
+    case profile, view, health, features, goals, connections, privacy, about, credits
+
+    /// The sections on the main list.
+    static let main: [ProfileSection] = [.profile, .features, .connections, .privacy, .about]
+
+    var id: Self { self }
+
+    /// Where back goes from here.
+    var parent: ProfileSection? {
+        switch self {
+        case .view, .health: .profile
+        case .goals: .features
+        case .credits: .about
+        default: nil
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .profile: "Profile"
+        case .view: "Your profile"
+        case .health: "Your health"
+        case .features: "Features"
+        case .goals: "Daily goals"
+        case .connections: "Connections"
+        case .privacy: "Privacy & data"
+        case .about: "About"
+        case .credits: "Credits"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .profile: "Your profile, Health Profile, Health Card and health details"
+        case .view: "Who you are, as Veya Health has it"
+        case .health: "Conditions, allergies, family history, lifestyle, sleep and care contacts"
+        case .features: "Women- and Men-friendly, My Fitness, daily goals, cards and sounds"
+        case .goals: "What your steps and water are measured against"
+        case .connections: "Apple Health, Care+ and the ways you sign in"
+        case .privacy: "Encryption, Face ID, exporting and deleting your data"
+        case .about: "Terms, privacy policy, medical disclaimer, credits and version"
+        case .credits: "What Veya Health is made with"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .profile: "person.crop.circle.fill"
+        case .view: "person.text.rectangle"
+        case .health: "heart.text.square.fill"
+        case .features: "square.grid.2x2.fill"
+        case .goals: "flag.checkered"
+        case .connections: "link"
+        case .privacy: "lock.shield.fill"
+        case .about: "info.circle.fill"
+        case .credits: "heart.circle.fill"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .profile: Theme.Card.metrics
+        case .view: Theme.Card.metrics
+        case .health: Theme.Metric.red
+        case .features: Theme.Metric.orange
+        case .goals: Theme.good
+        case .connections: Theme.Metric.purple
+        case .privacy: Theme.good
+        case .about: Theme.Card.myHealth
+        case .credits: Theme.Card.myHealth
+        }
+    }
+}
+
+/// The exported file, for the share sheet.
+struct ExportFile: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+/// The system share sheet, for a file.
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

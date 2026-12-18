@@ -101,9 +101,15 @@ struct DocumentValuesCard: View {
                         .accessibilityHint("Correct it")
                 }
                 addButton("Add a result") { editingResult = ResultDraft() }
+                if !document.findings.isEmpty {
+                    findingsList
+                }
             } else {
                 if document.items.isEmpty {
                     empty("No medicines were read from this prescription.")
+                }
+                if document.items.contains(where: \.unsure) {
+                    checkNote
                 }
                 ForEach(Array(document.items.enumerated()), id: \.offset) { index, item in
                     Button { editingItem = ItemDraft(item, index: index) } label: { itemRow(item) }
@@ -169,13 +175,7 @@ struct DocumentValuesCard: View {
                 .font(Typography.subtext)
                 .monospacedDigit()
             if result.flag != .normal {
-                Text(result.flag == .high ? "High" : "Low")
-                    .font(Typography.caption)
-                    .foregroundStyle(Theme.Metric.orange)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Theme.Metric.orange.opacity(0.14), in: Capsule())
-                    .fixedSize()
+                pill(result.flag == .high ? "High" : "Low")
             }
             Image(systemName: "chevron.right")
                 .font(Typography.caption)
@@ -184,6 +184,77 @@ struct DocumentValuesCard: View {
         .foregroundStyle((photoTheme?.cream ?? Theme.ink))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    /// Results that are words, not numbers (a urine test, a screening test): what was found, and what's expected.
+    private var findingsList: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Other results")
+                .font(Typography.caption)
+                .foregroundStyle((photoTheme?.tone ?? document.kind.sky.eyebrow))
+                .padding(.top, 6)
+            ForEach(document.findings) { finding in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(finding.test)
+                            .font(Typography.subtext)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let expected = finding.expected, !expected.isEmpty {
+                            Text("Expected \(expected)")
+                                .font(Typography.caption)
+                                .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    Text(finding.result)
+                        .font(Typography.subtext)
+                        .multilineTextAlignment(.trailing)
+                    if finding.isUnexpected {
+                        pill("Not as expected")
+                    }
+                }
+                .foregroundStyle((photoTheme?.cream ?? Theme.ink))
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    /// Some of the handwriting couldn't be read with confidence: those medicines say "Check" until they're corrected
+    /// or confirmed against the paper.
+    private var checkNote: some View {
+        let count = document.items.filter(\.unsure).count
+        return VStack(alignment: .leading, spacing: 10) {
+            Label(count == 1 ? "1 medicine was hard to read" : "\(count) medicines were hard to read", systemImage: "text.magnifyingglass")
+                .font(Typography.subtext)
+                .foregroundStyle(Theme.Metric.orange)
+            Text("Check the marked ones against the paper. Tap one to correct it, or confirm they're right.")
+                .font(Typography.caption)
+                .foregroundStyle((photoTheme?.cream ?? Theme.ink))
+                .fixedSize(horizontal: false, vertical: true)
+            AsyncButton(label: "They're right", leadingSymbol: "checkmark", tone: (photoTheme?.cream ?? Theme.ink), ink: photoTheme?.deep ?? .white,
+                        instant: true, showsLine: false, compact: true) {
+                document.items = document.items.map { item in
+                    var item = item
+                    item.unsure = false
+                    item.unclear = ""
+                    return item
+                }
+                // Confirmed by the person: a later reading never marks them again.
+                document.valuesEdited = true
+            }
+        }
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func pill(_ text: String) -> some View {
+        Text(text)
+            .font(Typography.caption)
+            .foregroundStyle(Theme.Metric.orange)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Theme.Metric.orange.opacity(0.14), in: Capsule())
+            .fixedSize()
     }
 
     private func itemRow(_ item: PrescribedItem) -> some View {
@@ -199,8 +270,17 @@ struct DocumentValuesCard: View {
                         .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if item.unsure {
+                    Text(item.unclear.isEmpty ? "Hard to read" : "Hard to read: \(item.unclear)")
+                        .font(Typography.caption)
+                        .foregroundStyle(Theme.Metric.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: 8)
+            if item.unsure {
+                pill("Check")
+            }
             Image(systemName: "chevron.right")
                 .font(Typography.caption)
                 .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
@@ -284,6 +364,7 @@ struct ItemDraft: Identifiable {
         days = item.days.map(String.init) ?? ""
     }
 
+    /// The medicine as corrected: checked by the person, so no longer marked "Check".
     var item: PrescribedItem? {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return nil }
@@ -442,7 +523,7 @@ struct DocumentDateButton: View {
                     .font(Typography.caption)
                     .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
                 if document.dateSource != .added, let added = document.addedAt,
-                   !Calendar.current.isDate(added, inSameDayAs: document.createdAt) {
+                   !Day.calendar.isDate(added, inSameDayAs: document.createdAt) {
                     Text("Added \(NoteDates.day(added))")
                         .font(Typography.caption)
                         .foregroundStyle((photoTheme?.soft ?? Theme.subtle).opacity(0.8))

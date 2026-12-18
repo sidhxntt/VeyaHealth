@@ -18,6 +18,8 @@ struct RemindersTests {
 
     /// 10 January 2026, 9:00 AM here: no clock change within the window in any zone.
     private static let now: Date = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 10, hour: 9))!
+    /// Its day, as a key: what the day-taking calls (`isDue(on:)`, `log(at:on:)`, `mark(_:on:)`) are given.
+    private static let today = Day.key(of: now)
 
     private func medicine(_ name: String = "Metformin", schedule: DoseSchedule = .threeTimes, times: [Int]? = nil,
                           reminders: Bool = true, startedDaysAgo: Int = 3) -> Medication {
@@ -32,13 +34,13 @@ struct RemindersTests {
         draft.durationDays = 0
         draft.reminders = reminders
         let start = Calendar.current.date(byAdding: .day, value: -startedDaysAgo, to: Self.now)!
-        let medication = Medication(draft: draft, startDate: start)
+        let medication = Medication(draft: draft, addedAt: start)
         context.insert(medication)
         return medication
     }
 
     private func log(_ medication: Medication, slotID: String?, minute: Int, taken: Bool, at: Date? = nil, id: String? = nil) -> DoseLog {
-        let log = DoseLog(day: Self.now, minute: minute, takenAt: taken ? (at ?? Self.now) : nil, skipped: !taken)
+        let log = DoseLog(day: Self.today, minute: minute, takenAt: taken ? (at ?? Self.now) : nil, skipped: !taken)
         log.slotID = slotID
         if let id { log.syncID = id }
         log.medication = medication
@@ -94,8 +96,8 @@ struct RemindersTests {
     @Test func loggedDoseHasNoReminder() throws {
         let medication = medicine()
         let afternoon = try #require(medication.slots.first { $0.minute == 14 * 60 })
-        medication.mark(afternoon, on: Self.now, taken: true, at: Self.now, toggle: false, in: context)
-        let today = MedicationReminders.dayCode(Self.now)
+        medication.mark(afternoon, on: Self.today, taken: true, at: Self.now, toggle: false, in: context)
+        let today = MedicationReminders.dayCode(Self.today)
         let plan = MedicationReminders.plan([medication], now: Self.now, early: 0, budget: 58)
         #expect(!plan.contains { $0.day == today && $0.slotID == afternoon.id })
         #expect(plan.contains { $0.day == today && $0.minute == 20 * 60 })
@@ -107,8 +109,8 @@ struct RemindersTests {
         medication.archive(at: Self.now)
         #expect(!medication.isActive)
         #expect(!medication.remindersOn)
-        #expect(!medication.isDue(on: Self.now))
-        #expect(medication.isDue(on: Calendar.current.date(byAdding: .day, value: -1, to: Self.now)!))
+        #expect(!medication.isDue(on: Self.today))
+        #expect(medication.isDue(on: Day.adding(-1, to: Self.today)))
         #expect(medication.logs.count == 1)
         medication.remindersOn = true
         #expect(MedicationReminders.plan([medication], now: Self.now, early: 0, budget: 58).isEmpty)
@@ -118,10 +120,10 @@ struct RemindersTests {
     }
 
     @Test func dayCodesRoundTrip() throws {
-        let code = MedicationReminders.dayCode(Self.now)
+        let code = MedicationReminders.dayCode(Self.today)
         #expect(code == "20260110")
         let day = try #require(MedicationReminders.day(fromCode: code))
-        #expect(day == Day.key(for: Self.now))
+        #expect(day == Self.today)
         #expect(MedicationReminders.day(fromCode: "2026011") == nil)
     }
 
@@ -137,13 +139,13 @@ struct RemindersTests {
     @Test func editedTimeKeepsTodaysLog() throws {
         let medication = medicine(times: [8 * 60, 20 * 60])
         let morning = try #require(medication.slots.first)
-        medication.mark(morning, on: Self.now, taken: true, at: Self.now, toggle: false, in: context)
+        medication.mark(morning, on: Self.today, taken: true, at: Self.now, toggle: false, in: context)
         // 8:00 AM becomes 9:00 AM after it was taken.
         medication.setSlots([(morning.id, 9 * 60), (medication.slotID(at: 1), 20 * 60)])
         #expect(medication.times == [9 * 60, 20 * 60])
-        #expect(medication.log(at: 9 * 60, on: Self.now)?.takenAt != nil)
-        #expect(medication.log(at: 20 * 60, on: Self.now) == nil)
-        #expect(medication.times.filter { medication.log(at: $0, on: Self.now)?.takenAt != nil }.count == 1)
+        #expect(medication.log(at: 9 * 60, on: Self.today)?.takenAt != nil)
+        #expect(medication.log(at: 20 * 60, on: Self.today) == nil)
+        #expect(medication.times.filter { medication.log(at: $0, on: Self.today)?.takenAt != nil }.count == 1)
     }
 
     @Test func olderLogsMatchAfterTheFirstEdit() {
@@ -151,10 +153,10 @@ struct RemindersTests {
         // Saved before slots: no ids stored, a log with only its minute.
         medication.slotIDs = []
         _ = log(medication, slotID: nil, minute: 8 * 60, taken: true)
-        #expect(medication.log(at: 8 * 60, on: Self.now) != nil)
+        #expect(medication.log(at: 8 * 60, on: Self.today) != nil)
         medication.setSlots(medication.slots.map { ($0.id, $0.minute == 8 * 60 ? 9 * 60 : $0.minute) })
         #expect(medication.slotIDs == ["t480", "t1200"])
-        #expect(medication.log(at: 9 * 60, on: Self.now) != nil)
+        #expect(medication.log(at: 9 * 60, on: Self.today) != nil)
     }
 
     @Test func logMatchingRules() {
@@ -173,13 +175,13 @@ struct RemindersTests {
     @Test func newDoseNeverPicksUpARemovedDosesLogs() throws {
         let medication = medicine(schedule: .severalTimes)
         let removed = try #require(medication.slots.last)
-        medication.mark(removed, on: Self.now, taken: true, at: Self.now, toggle: false, in: context)
+        medication.mark(removed, on: Self.today, taken: true, at: Self.now, toggle: false, in: context)
         var kept: [(id: String?, minute: Int)] = medication.slots.dropLast().map { (id: $0.id, minute: $0.minute) }
         medication.setSlots(kept)
         kept.append((id: nil, minute: removed.minute))
         medication.setSlots(kept)
         #expect(medication.times.count == 4)
-        #expect(medication.log(at: removed.minute, on: Self.now) == nil)
+        #expect(medication.log(at: removed.minute, on: Self.today) == nil)
     }
 
     // MARK: Two phones
@@ -189,7 +191,7 @@ struct RemindersTests {
         let skipped = log(medication, slotID: "t480", minute: 480, taken: false, id: "a")
         let taken = log(medication, slotID: nil, minute: 480, taken: true, id: "b")
         #expect(Medication.preferred([skipped, taken]) === taken)
-        #expect(medication.log(at: 480, on: Self.now) === taken)
+        #expect(medication.log(at: 480, on: Self.today) === taken)
         try context.save()
         #expect(Medication.removeDuplicateLogs(in: context) == 1)
         try context.save()
@@ -208,12 +210,12 @@ struct RemindersTests {
     @Test func tappingTwiceClearsButActionsDont() throws {
         let medication = medicine(times: [8 * 60])
         let slot = try #require(medication.slots.first)
-        #expect(medication.mark(slot, on: Self.now, taken: true, toggle: true, in: context) != nil)
-        #expect(medication.mark(slot, on: Self.now, taken: true, toggle: true, in: context) == nil)
-        #expect(medication.log(for: slot, on: Self.now) == nil)
-        medication.mark(slot, on: Self.now, taken: true, toggle: false, in: context)
-        #expect(medication.mark(slot, on: Self.now, taken: true, toggle: false, in: context) != nil)
-        #expect(medication.logs(for: slot, on: Self.now).count == 1)
+        #expect(medication.mark(slot, on: Self.today, taken: true, toggle: true, in: context) != nil)
+        #expect(medication.mark(slot, on: Self.today, taken: true, toggle: true, in: context) == nil)
+        #expect(medication.log(for: slot, on: Self.today) == nil)
+        medication.mark(slot, on: Self.today, taken: true, toggle: false, in: context)
+        #expect(medication.mark(slot, on: Self.today, taken: true, toggle: false, in: context) != nil)
+        #expect(medication.logs(for: slot, on: Self.today).count == 1)
     }
 
     // MARK: Actions on the notification
@@ -233,21 +235,45 @@ struct RemindersTests {
     @Test func takenFromTheNotificationLogsTheDose() async throws {
         let medication = medicine(times: [8 * 60, 20 * 60])
         try context.save()
-        let info: [AnyHashable: Any] = ["medication": medication.syncID, "slot": "t480", "day": MedicationReminders.dayCode(Self.now), "minute": 480]
+        let info: [AnyHashable: Any] = ["medication": medication.syncID, "slot": "t480", "day": MedicationReminders.dayCode(Self.today), "minute": 480]
         let taken = try #require(DoseAction(actionIdentifier: MedicationReminders.takeAction, userInfo: info))
         await MedicationReminders.respond(taken, in: context)
-        let log = try #require(medication.log(at: 480, on: Self.now))
+        let log = try #require(medication.log(at: 480, on: Self.today))
         #expect(log.takenAt != nil)
         #expect(log.slotID == "t480")
         // Taken again (a second tap, or the other phone's) doesn't undo it.
         await MedicationReminders.respond(taken, in: context)
-        #expect(medication.log(at: 480, on: Self.now)?.takenAt != nil)
+        #expect(medication.log(at: 480, on: Self.today)?.takenAt != nil)
         #expect(medication.logs.count == 1)
 
         let skip = try #require(DoseAction(actionIdentifier: MedicationReminders.skipAction,
                                            userInfo: info.merging(["slot": "t1200", "minute": 1200]) { $1 }))
         await MedicationReminders.respond(skip, in: context)
-        #expect(medication.log(at: 1200, on: Self.now)?.skipped == true)
+        #expect(medication.log(at: 1200, on: Self.today)?.skipped == true)
+    }
+
+    /// Taken while the app is closed (sync not running): the dose log is journaled stamped with the tap, not the
+    /// last sync, so an older change from another phone can't beat it.
+    @Test func takenFromTheNotificationIsJournaledAtTheTap() async throws {
+        let medication = medicine(times: [8 * 60, 20 * 60])
+        try context.save()
+        let info: [AnyHashable: Any] = ["medication": medication.syncID, "slot": "t480", "day": MedicationReminders.dayCode(Self.today), "minute": 480]
+        let taken = try #require(DoseAction(actionIdentifier: MedicationReminders.takeAction, userInfo: info))
+        let changes = try #require(await MedicationReminders.respond(taken, in: context))
+        let log = try #require(medication.log(at: 480, on: Self.today))
+        let key = SyncEngine.key(.doseLog, log.syncID)
+        #expect(changes.saved[key] != nil)
+
+        let tapped = Date(timeIntervalSince1970: 1_800_000_000)
+        var journal = SyncJournal()
+        journal.record(changes, at: tapped, sent: [:])
+        #expect(journal.entry(key) == SyncJournal.Entry(changedAt: tapped))
+        // Already what the server has: nothing to send.
+        var caughtUp = SyncJournal()
+        caughtUp.record(changes, at: tapped, sent: changes.saved)
+        #expect(caughtUp.isEmpty)
+        // Taken again changes nothing, so nothing new is journaled.
+        #expect(await MedicationReminders.respond(taken, in: context)?.saved[key] == nil)
     }
 
     @Test func savesWithUnreadableChangesCount() {
@@ -282,12 +308,12 @@ struct RemindersTests {
     @Test func asNeededDailyLimit() {
         let medication = medicine("Paracetamol", schedule: .asNeeded)
         medication.maxPerDay = 2
-        #expect(!medication.reachedMaximum(on: Self.now))
+        #expect(!medication.reachedMaximum(on: Self.today))
         _ = log(medication, slotID: nil, minute: 600, taken: true)
         _ = log(medication, slotID: nil, minute: 700, taken: true)
-        #expect(medication.reachedMaximum(on: Self.now))
+        #expect(medication.reachedMaximum(on: Self.today))
         medication.maxPerDay = 0
-        #expect(!medication.reachedMaximum(on: Self.now))
+        #expect(!medication.reachedMaximum(on: Self.today))
     }
 
     @Test func duplicateNames() {
@@ -299,5 +325,14 @@ struct RemindersTests {
         #expect(Medication.duplicate(of: "metformin", among: [existing]) === existing)
         existing.archive(at: .now)
         #expect(Medication.duplicate(of: "metformin", among: [existing]) == nil)
+    }
+
+    @Test func challengesShareAFewNotificationPlaces() {
+        // A week ahead for one or two; fewer days each as more run, never past `sharedPlaces` together.
+        #expect(ChallengeReminders.days(active: 1) == 7)
+        #expect(ChallengeReminders.days(active: 2) == 7)
+        #expect(ChallengeReminders.days(active: 5) == 2)
+        #expect(ChallengeReminders.days(active: 20) == 1)
+        for active in 1...14 { #expect(ChallengeReminders.days(active: active) * active <= ChallengeReminders.sharedPlaces) }
     }
 }

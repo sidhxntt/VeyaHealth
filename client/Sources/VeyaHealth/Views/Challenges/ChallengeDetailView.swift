@@ -14,6 +14,8 @@ struct LogTodaySheet: View {
 
     @Environment(\.modelContext) private var context
     @State private var offeredProtect: ChallengeReward?
+    /// A slip that would end the challenge is asked twice: the first tap only says what it does (18 Dec).
+    @State private var confirmingSlip = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -42,12 +44,23 @@ struct LogTodaySheet: View {
                 AsyncButton(label: challenge.kind.winLabel, symbol: "checkmark", tone: ChallengeStyle.accent(challenge.gradientIndex), stretches: true, instant: true, showsLine: false) {
                     log(kept: true)
                 }
-                AsyncButton(label: challenge.kind.slipLabel, tone: Theme.solid, ink: (photoTheme?.cream ?? Theme.ink), stretches: true, instant: true, showsLine: false) {
-                    log(kept: false)
+                // On a photograph the pale pill had the photograph's light for its words too (white on white, 18 Dec):
+                // it's the photograph's glass there, as on the Health Card.
+                AsyncButton(label: confirmingSlip ? "Yes, log it and end" : challenge.kind.slipLabel, tone: photoTheme.map { $0.cream.opacity(0.12) } ?? Theme.solid, ink: (photoTheme?.cream ?? Theme.ink), stretches: true, instant: true, showsLine: false) {
+                    if challenge.slipEndsIt, !confirmingSlip {
+                        withAnimation(.snappy) { confirmingSlip = true }
+                    } else {
+                        log(kept: false)
+                    }
                 }
-                Text("Be honest: a slip is part of it, and power-ups can help.")
+                Text(confirmingSlip
+                    ? "A slip today ends this challenge: there's no day to spare and no power-up to restore it. You can start again any time."
+                    : (challenge.slipEndsIt
+                        ? "Be honest. A slip today ends this challenge, and you can start again any time."
+                        : "Be honest: a slip is part of it, and power-ups can help."))
                     .font(Typography.caption)
                     .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
+                    .fixedSize(horizontal: false, vertical: true)
                 if AlcoholSafety.isHeavy(kind: challenge.kind, drinksAWeek: challenge.baseline) {
                     Label(AlcoholSafety.warningSigns, systemImage: "cross.case.fill")
                         .font(Typography.caption)
@@ -59,7 +72,7 @@ struct LogTodaySheet: View {
         .padding(28)
         .frame(maxHeight: .infinity, alignment: .top)
         .adaptiveGround()
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
     }
 
     private func log(kept: Bool) {

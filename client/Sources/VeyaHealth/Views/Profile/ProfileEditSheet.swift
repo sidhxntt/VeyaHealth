@@ -47,7 +47,7 @@ struct ProfileEditSheet: View {
 
     /// "23 years old" (or "1 year old"), from a date of birth.
     static func ageLine(_ born: Date) -> String {
-        let years = max(0, Calendar.current.dateComponents([.year], from: born, to: .now).year ?? 0)
+        let years = max(0, Day.calendar.dateComponents([.year], from: born, to: .now).year ?? 0)
         return "\(years) year\(years == 1 ? "" : "s") old"
     }
 
@@ -100,7 +100,7 @@ struct ProfileEditSheet: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .skyBackground(.myHealth, entrance: .zoom)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .onAppear {
             guard !loaded else { return }
             details = UserProfile.resolvedDetails(detailsJSON, gender: genderRaw)
@@ -130,12 +130,13 @@ struct ProfileEditSheet: View {
                     Spacer()
                     Text("\(Int((profile.completeness * 100).rounded()))%")
                         .font(Typography.caption)
-                        .foregroundStyle(accent)
+                        .foregroundStyle(Theme.Depth.metrics.light)
                 }
+                // Blue, as the ring on Profile (7 Dec): the photograph's cream bar on its cream track didn't show.
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.7))
-                        Capsule().fill(accent).frame(width: max(8, proxy.size.width * profile.completeness))
+                        Capsule().fill(Theme.Depth.metrics.light).frame(width: max(8, proxy.size.width * profile.completeness))
                     }
                 }
                 .frame(height: 8)
@@ -213,10 +214,11 @@ struct ProfileEditSheet: View {
                 DotDateField(
                     title: Birthday.stored(birthday).map(Self.ageLine) ?? "Date of birth",
                     selection: Binding(
-                        get: { Birthday.stored(birthday) ?? (Calendar.current.date(byAdding: .year, value: -30, to: .now) ?? .now) },
+                        get: { Birthday.stored(birthday) ?? (Day.calendar.date(byAdding: .year, value: -30, to: .now) ?? .now) },
                         set: { Birthday.set($0) }
                     ),
-                    range: Birthday.earliest...Date.now,
+                    // Veya Health is for adults: no date that makes the person under `Birthday.minimumAge`.
+                    range: Birthday.earliest...(Day.calendar.date(byAdding: .year, value: -Birthday.minimumAge, to: .now) ?? .now),
                     accent: accent,
                     placeholder: Birthday.stored(birthday) == nil ? "Not set" : nil
                 )
@@ -292,6 +294,12 @@ struct ProfileEditSheet: View {
                     }
                     .padding(.top, 16)
                     .padding(.bottom, 12)
+                    // A waist measured at a weigh-in can be taken as the profile's ("Not set" beside it, 18 Dec).
+                    if details.waistCm == nil, let measured = FitnessCache.weights.last(where: { $0.waistCm != nil })?.waistCm {
+                        Button("Use \(Int(measured.rounded())) cm from your last weigh-in") { details.waistCm = Int(measured.rounded()) }
+                            .font(Typography.caption)
+                            .foregroundStyle(accent)
+                    }
                     if details.waistCm != nil {
                         Button("Clear") { details.waistCm = nil }
                             .font(Typography.caption)
@@ -364,8 +372,8 @@ struct ProfileEditSheet: View {
                         if (details.lifeStage ?? legacyStage) == .pregnant {
                             DotDateField(
                                 title: "Due date",
-                                selection: Binding(get: { details.dueDate ?? (Calendar.current.date(byAdding: .day, value: 140, to: .now) ?? .now) }, set: { details.dueDate = $0 }),
-                                range: Calendar.current.startOfDay(for: .now)...(Calendar.current.date(byAdding: .day, value: 300, to: .now) ?? .now),
+                                selection: Binding(get: { details.dueDate ?? (Day.calendar.date(byAdding: .day, value: 140, to: .now) ?? .now) }, set: { details.dueDate = $0 }),
+                                range: Day.calendar.startOfDay(for: .now)...(Day.calendar.date(byAdding: .day, value: 300, to: .now) ?? .now),
                                 accent: accent,
                                 placeholder: details.dueDate == nil ? "Not set" : nil
                             )
@@ -376,7 +384,7 @@ struct ProfileEditSheet: View {
                             DotDateField(
                                 title: "Baby's birth date",
                                 selection: Binding(get: { details.babyBorn ?? .now }, set: { details.babyBorn = $0 }),
-                                range: (Calendar.current.date(byAdding: .year, value: -3, to: .now) ?? .now)...Date.now,
+                                range: (Day.calendar.date(byAdding: .year, value: -3, to: .now) ?? .now)...Date.now,
                                 accent: accent,
                                 placeholder: details.babyBorn == nil ? "Not set" : nil
                             )
@@ -891,10 +899,10 @@ struct ProfileEditSheet: View {
         Binding(
             get: {
                 let minutes = details[keyPath: path] ?? value
-                return Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: .now) ?? .now
+                return Day.calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: .now) ?? .now
             },
             set: {
-                let parts = Calendar.current.dateComponents([.hour, .minute], from: $0)
+                let parts = Day.calendar.dateComponents([.hour, .minute], from: $0)
                 details[keyPath: path] = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
             }
         )

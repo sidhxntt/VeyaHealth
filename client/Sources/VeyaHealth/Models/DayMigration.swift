@@ -26,38 +26,41 @@ extension Day {
 
     /// A server record's payload with its day fields as keys. Pure: the same payload in gives the same payload
     /// out, and one already in the new form comes back unchanged. SyncRecords.apply calls it on every record.
-    static func normalize(record raw: JSON, kind: String, calendar: Calendar = .current) -> JSON {
+    static func normalize(record raw: JSON, kind: String, calendar: Calendar = Day.calendar) -> JSON {
         var out = raw
         for field in stampFields[kind] ?? [] {
             if let date = WireDate.date(raw[field]) { out[field] = WireDate.string(normalize(date, calendar: calendar)) }
         }
         for field in momentFields[kind] ?? [] {
-            if let date = WireDate.date(raw[field]) { out[field] = WireDate.string(key(for: date, calendar: calendar)) }
+            if let date = WireDate.date(raw[field]) { out[field] = WireDate.string(normalizeMoment(date, calendar: calendar)) }
         }
         return out
     }
 }
 
-/// Converts what's on the phone, once. Safe to run again: a value that's already a key is left alone, so a second
-/// run (or one after a record arrived in the new form) changes nothing.
+/// Converts what's on the phone, once per store: it runs when the store opens, before any sync, so everything it
+/// sees was written by an older version, and then marks itself done. That's what makes a local midnight that looks
+/// like a key (UTC+12) safe to read as the stamp it is (`Day.normalizeStored`). Run again from a zone west of
+/// UTC+12, a key is left alone, so it changes nothing; it isn't run again (only tests `force` it).
 @MainActor
 enum DayMigration {
     static let doneKey = "day.keysMigrated"
 
     /// Returns how many values it changed.
     @discardableResult
-    static func run(in context: ModelContext, calendar: Calendar = .current, force: Bool = false) -> Int {
+    static func run(in context: ModelContext, calendar: Calendar = Day.calendar, force: Bool = false) -> Int {
         guard force || !UserDefaults.standard.bool(forKey: doneKey) else { return 0 }
         var changed = 0
         // Each returns the new value, or nil when it's already right (so untouched records stay untouched).
         func stamp(_ date: Date) -> Date? {
-            let key = Day.normalize(date, calendar: calendar)
+            let key = Day.normalizeStored(date, calendar: calendar)
             guard key != date else { return nil }
             changed += 1
             return key
         }
         func moment(_ date: Date) -> Date? {
-            let key = Day.key(for: date, calendar: calendar)
+            let key = Day.calendar(like: calendar).startOfDay(for: date) == date
+                ? Day.key(of: date, calendar: calendar) : Day.normalizeMoment(date, calendar: calendar)
             guard key != date else { return nil }
             changed += 1
             return key

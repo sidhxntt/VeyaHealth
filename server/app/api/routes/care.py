@@ -5,7 +5,10 @@ India time (CARE_DAILY_TOKENS, default 200,000). Every answer's tokens are logge
 model (and its fallback) declines, Care+ says it can't help with that one.
 """
 
+import asyncio
+import contextlib
 import json
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 
 from fastapi import APIRouter, HTTPException, status
@@ -17,7 +20,7 @@ from app.db import SessionLocal
 from app.models import User
 from app.observability import metrics
 from app.schemas.care import AskRequest, AskResponse, IdeasRequest, IdeasResponse, MealRequest, MealResponse, TakeRequest, TakeResponse
-from app.services import care, ratelimit, usage
+from app.services import care, magazine, ratelimit, usage
 from app.services.llm import LLM, LLMDeclined, LLMError, OfflineLLM, get_llm, metering, start_meter
 
 router = APIRouter(prefix="/v1/care", tags=["care"])
@@ -29,10 +32,17 @@ BUSY = "Care+ can't answer right now. Try again soon."
 async def _allow(session: SessionDep, user: User) -> None:
     if not get_settings().feature_care:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Care+ is taking a short break. Try again later.")
+    # Retry-After tells the app not to send the same question again by itself (it retries only a short wait).
     if not await ratelimit.allow(user.id, "care", get_settings().care_requests_per_minute):
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many questions at once. Try again in a minute.")
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many questions at once. Try again in a minute.",
+            headers={"Retry-After": str(60 - int(time.time() % 60) or 1)},
+        )
     if await usage.over_cap(session, user.id):
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Care+ has answered a lot today. Try again tomorrow.")
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "Care+ has answered a lot today. Try again tomorrow.", headers={"Retry-After": "3600"}
+        )
 
 
 def _outcome(llm: LLM, result: str) -> None:
@@ -56,6 +66,15 @@ async def _run[T](session: SessionDep, user: User, llm: LLM, call: Callable[[], 
     return result
 
 
+# Counts still being saved for streams that ended early (kept so the tasks aren't collected mid-flight).
+_counting: set[asyncio.Future] = set()
+
+
+async def _count(user_id, meter) -> None:  # type: ignore[no-untyped-def]
+    async with SessionLocal() as fresh:
+        await usage.add(fresh, user_id, meter, "care")
+
+
 @router.post("/answer", response_model=AskResponse)
 async def answer(body: AskRequest, session: SessionDep, user: CurrentUser) -> AskResponse:
     # Safety first: a message about self-harm gets its help lines even past the limits or with Care+ switched off.
@@ -64,7 +83,7 @@ async def answer(body: AskRequest, session: SessionDep, user: CurrentUser) -> As
         return AskResponse(answer=safety.message or "", safety=safety, model="safety")
     await _allow(session, user)
     llm = get_llm()
-    system, messages = care.conversation(body, safety)
+    system, messages = care.conversation(body, safety, await magazine.article_for(body.topic.id if body.topic else None))
     try:
         text = care.with_doctor_note(await _run(session, user, llm, lambda: llm.complete(system, messages)))
     except LLMDeclined:
@@ -85,6 +104,8 @@ async def answer_stream(body: AskRequest, session: SessionDep, user: CurrentUser
         await _allow(session, user)
     llm = get_llm()
     user_id = user.id
+    # A magazine story the chat is about, read now: the request's session closes once the response starts.
+    article = None if safety.crisis else await magazine.article_for(body.topic.id if body.topic else None)
 
     def event(name: str, data: dict) -> str:
         return f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
@@ -95,7 +116,7 @@ async def answer_stream(body: AskRequest, session: SessionDep, user: CurrentUser
         else:
             if safety.urgent:
                 yield event("delta", {"text": f"{safety.message}\n\n"})
-            system, messages = care.conversation(body, safety)
+            system, messages = care.conversation(body, safety, article)
             meter = start_meter()
             try:
                 written: list[str] = []
@@ -115,9 +136,13 @@ async def answer_stream(body: AskRequest, session: SessionDep, user: CurrentUser
                 _outcome(llm, "error")
                 yield event("error", {"detail": BUSY})
             finally:
-                # The request's session is closed once the response starts: count on a fresh one.
-                async with SessionLocal() as fresh:
-                    await usage.add(fresh, user_id, meter, "care")
+                # The request's session is closed once the response starts: count on a fresh one. In a task of its
+                # own, so it still lands when the chat was closed halfway and this request is being cancelled.
+                counting = asyncio.ensure_future(_count(user_id, meter))
+                _counting.add(counting)
+                counting.add_done_callback(_counting.discard)
+                with contextlib.suppress(asyncio.CancelledError):
+                    await asyncio.shield(counting)
         yield event("done", {"safety": safety.model_dump(), "model": "safety" if safety.crisis else llm.name})
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

@@ -82,7 +82,7 @@ struct ChallengeStatusView: View {
         .background(ChallengeStyle.gradient(gradientIndex).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden()
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .sensoryFeedback(style == .failed ? .error : .success, trigger: appeared)
         .onAppear { appeared = true }
         .enableInjection()

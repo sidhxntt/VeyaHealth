@@ -44,10 +44,12 @@ struct DailyMetricsView: View {
         }
         .skyBackground(.metrics)
         .task {
+            // Connected before everything was read (7 Dec): Apple Health's sheet once more, for the new kinds.
+            await HealthReadings.askForNewKinds()
             if HealthReadings.isDue { await HealthReadings.refresh() }
         }
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .enableInjection()
     }
 

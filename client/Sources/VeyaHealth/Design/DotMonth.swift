@@ -64,7 +64,7 @@ struct DotMonth: View {
     @State private var width: CGFloat = 0
     @State private var natural: CGSize = .zero
 
-    private static let cal = Calendar.current
+    private static var cal: Calendar { Day.calendar }
     private static let dot: CGFloat = 28
     private static let gap: CGFloat = 4
     private static let letters = ["M", "T", "W", "T", "F", "S", "S"]
@@ -428,11 +428,11 @@ struct DotDatePicker: View {
         self.showsSelection = showsSelection
         self.onPick = onPick
         let start = min(max(selection.wrappedValue, range.lowerBound), range.upperBound)
-        _month = State(initialValue: Calendar.current.dateInterval(of: .month, for: start)?.start ?? start)
+        _month = State(initialValue: Day.calendar.dateInterval(of: .month, for: start)?.start ?? start)
     }
 
     var body: some View {
-        let cal = Calendar.current
+        let cal = Day.calendar
         DotMonth(
             month: month,
             selected: showsSelection ? selection : nil,
@@ -453,7 +453,7 @@ struct DotDatePicker: View {
             onYear: { step(.year, $0) },
             years: years,
             onSetYear: { y in
-                let cal = Calendar.current
+                let cal = Day.calendar
                 var parts = cal.dateComponents([.month], from: month)
                 parts.year = y
                 parts.day = 1
@@ -465,7 +465,7 @@ struct DotDatePicker: View {
 
     /// The range's years, newest first, kept to about a lifetime either way of now.
     private var years: [Int] {
-        let cal = Calendar.current
+        let cal = Day.calendar
         let now = cal.component(.year, from: .now)
         let low = max(cal.component(.year, from: range.lowerBound), now - 110)
         let high = min(cal.component(.year, from: range.upperBound), now + 5)
@@ -474,7 +474,7 @@ struct DotDatePicker: View {
     }
 
     private func step(_ unit: Calendar.Component, _ by: Int, from start: Date? = nil) {
-        let cal = Calendar.current
+        let cal = Day.calendar
         guard let next = cal.date(byAdding: unit, value: by, to: start ?? month) else { return }
         let lowMonth = cal.dateInterval(of: .month, for: range.lowerBound)?.start ?? range.lowerBound
         let clamped = min(max(next, lowMonth), range.upperBound)

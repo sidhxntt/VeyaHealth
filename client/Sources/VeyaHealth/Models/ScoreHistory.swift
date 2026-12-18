@@ -8,6 +8,8 @@ import SwiftData
 final class ScoreSnapshot {
     /// Its id on the server and on every other device (see SyncEngine).
     var syncID: String = UUID().uuidString
+    /// A newer app's fields from the last pull, kept to send back (SyncRecords › SyncUnknown).
+    var syncUnknown: String = ""
     var day: Date
     var score: Int
     var helping: Int
@@ -31,8 +33,9 @@ final class ScoreSnapshot {
         symptoms = 0
     }
 
+    /// `day` is a day key.
     init(day: Date, profile: CrossProfile) {
-        let key = Day.key(for: day)
+        let key = Day.key(fromKey: day)
         self.day = key
         // One id per day, the same on every phone: two phones scoring the same day write one record.
         syncID = Self.id(for: key)
@@ -59,7 +62,7 @@ final class ScoreSnapshot {
 
     /// "score-2026-12-05": the day's record id, so each day has one snapshot across devices.
     static func id(for key: Date) -> String {
-        let parts = Day.components(Day.key(for: key))
+        let parts = Day.components(Day.key(fromKey: key))
         return String(format: "score-%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
@@ -80,8 +83,8 @@ enum ScoreHistory {
     static let days = 90
 
     static func update(in context: ModelContext, now: Date = Day.now) {
-        let calendar = Calendar.current
-        let today = Day.key(for: now)
+        let calendar = Day.calendar
+        let today = Day.key(of: now, calendar: calendar)
         let first = Day.adding(-(days - 1), to: today)
         let notes = (try? context.fetch(FetchDescriptor<SymptomNote>(sortBy: [SortDescriptor(\.createdAt)]))) ?? []
         let documents = (try? context.fetch(FetchDescriptor<MedicalDocument>())) ?? []

@@ -156,7 +156,7 @@ enum MealSlot: String, Codable, CaseIterable, Identifiable, Sendable {
 
     /// The meal for a time of day.
     static func at(_ date: Date) -> MealSlot {
-        let hour = Calendar.current.component(.hour, from: date)
+        let hour = Day.calendar.component(.hour, from: date)
         switch hour {
         case 4..<11: return .breakfast
         case 11..<16: return .lunch
@@ -192,6 +192,8 @@ enum FoodSource: String, Codable, Sendable {
 final class FoodEntry {
     /// Its id on the server and on every other device (see SyncEngine).
     var syncID: String = UUID().uuidString
+    /// A newer app's fields from the last pull, kept to send back (SyncRecords › SyncUnknown).
+    var syncUnknown: String = ""
     var day: Date
     var mealRaw: String
     var name: String
@@ -213,7 +215,8 @@ final class FoodEntry {
     var loggedAt: Date = Date.now
 
     init(day: Date, meal: MealSlot, name: String, foodID: String = "", grams: Double = 0, portion: String = "", nutrients: Nutrients, source: FoodSource) {
-        self.day = Day.key(for: day)
+        // `day` is when it was eaten (an instant); it's kept as that day's key.
+        self.day = Day.key(of: day)
         mealRaw = meal.rawValue
         self.name = name
         self.foodID = foodID
@@ -254,7 +257,7 @@ final class FoodEntry {
     /// With the day as local midnight in the person's calendar now (`day` is a key, see `Day`).
     var snapshot: FoodSnap {
         FoodSnap(id: syncID, day: Day.local(day), meal: meal, name: name, foodID: foodID, grams: grams, portion: portion, nutrients: nutrients, source: source,
-                 time: Day.key(for: loggedAt) == day ? loggedAt : nil)
+                 time: Day.key(of: loggedAt) == day ? loggedAt : nil)
     }
 }
 
@@ -263,6 +266,8 @@ final class FoodEntry {
 final class WeightEntry {
     /// Its id on the server and on every other device (see SyncEngine).
     var syncID: String = UUID().uuidString
+    /// A newer app's fields from the last pull, kept to send back (SyncRecords › SyncUnknown).
+    var syncUnknown: String = ""
     var day: Date
     var kg: Double
     var bodyFat: Double?
@@ -519,7 +524,7 @@ struct FitnessSummary: Sendable {
         self.weights = weights.sorted { $0.day < $1.day }
     }
 
-    private var calendar: Calendar { Calendar.current }
+    private var calendar: Calendar { Day.calendar }
 
     func foods(on day: Date) -> [FoodSnap] { foods.filter { calendar.isDate($0.day, inSameDayAs: day) } }
 
@@ -754,6 +759,8 @@ struct RecipeIngredient: Codable, Hashable, Sendable, Identifiable {
 final class FoodRecipe {
     /// Its id on the server and on every other device (see SyncEngine).
     var syncID: String = UUID().uuidString
+    /// A newer app's fields from the last pull, kept to send back (SyncRecords › SyncUnknown).
+    var syncUnknown: String = ""
     var name: String
     var ingredientsJSON: String = "[]"
     /// The cooked weight; 0 means the ingredients' total (no water cooked off or added).

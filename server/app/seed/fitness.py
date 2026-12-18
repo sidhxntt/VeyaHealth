@@ -279,6 +279,8 @@ def _exercise(eid: str, name: str, **values: object) -> dict:
     return {"id": eid, "name": name, **values}
 
 
+# Strength days use only the app's gym set (the 23 machine, cable and Smith machine exercises that have a
+# demo; the names are the app's, see WorkoutPlanner), so every Workout row has its figure.
 def _sessions(days: dict[int, str], minutes: int) -> list[dict]:
     warmup = [_exercise("march", "Marching on the spot", minutes=3, effort="easy"), _exercise("circles", "Arm circles", seconds=30)]
     cooldown = [_exercise("stretch", "Hamstring and hip stretch", minutes=4)]
@@ -286,23 +288,30 @@ def _sessions(days: dict[int, str], minutes: int) -> list[dict]:
         "strengthA": (
             "strength",
             "Full body A",
-            "Legs, push and core",
+            "Legs, push, pull and core",
             [
-                _exercise("squat", "Goblet squat", sets=3, reps="10", rest=60),
-                _exercise("pushup", "Push-ups", sets=3, reps="8–12", rest=60, note="Hands on a bench to make it easier"),
-                _exercise("row", "Dumbbell row", sets=3, reps="10 each side", rest=60),
-                _exercise("plank", "Plank", sets=3, seconds=30, rest=45),
+                _exercise("legpress", "Leg press", sets=3, reps="10", rest=60),
+                _exercise(
+                    "bench",
+                    "Smith machine bench press",
+                    sets=3,
+                    reps="8–12",
+                    rest=60,
+                    note="Easier: Lighter bar, stop a little above the chest",
+                ),
+                _exercise("row", "Seated cable row", sets=3, reps="10", rest=60),
+                _exercise("crunch", "Cable crunch", sets=3, reps="12", rest=45),
             ],
         ),
         "strengthB": (
             "strength",
             "Full body B",
-            "Hinge, pull and core",
+            "Hinge, pull, shoulders and core",
             [
-                _exercise("rdl", "Romanian deadlift", sets=3, reps="10", rest=60),
-                _exercise("lunge", "Reverse lunge", sets=3, reps="8 each side", rest=60),
-                _exercise("press", "Shoulder press", sets=3, reps="10", rest=60),
-                _exercise("deadbug", "Dead bug", sets=3, reps="8 each side", rest=45),
+                _exercise("rdl", "Smith machine Romanian deadlift", sets=3, reps="10", rest=60),
+                _exercise("pulldown", "Lat pulldown", sets=3, reps="10", rest=60),
+                _exercise("press", "Machine shoulder press", sets=3, reps="10", rest=60),
+                _exercise("kneeraise", "Captain's chair knee raise", sets=3, reps="10", rest=45),
             ],
         ),
         "cardio": (
@@ -350,7 +359,7 @@ PLANS = [
         "to": 22,
         "days": {2: "strengthA", 4: "cardio", 6: "strengthB"},
         "minutes": 30,
-        "equipment": "none",
+        "equipment": "gym",
         "level": "new",
         "likes": ["walking", "strength"],
     },
@@ -360,7 +369,7 @@ PLANS = [
         "to": 0,
         "days": {2: "strengthA", 4: "cardio", 6: "strengthB", 7: "long"},
         "minutes": 40,
-        "equipment": "basic",
+        "equipment": "gym",
         "level": "some",
         "likes": ["walking", "strength", "cycling"],
     },
@@ -389,6 +398,8 @@ def workouts(today: date) -> list[tuple[str, str, dict]]:
             "targets": ["150 minutes of activity a week", "Strength on 2 days", "8,000 steps on most days"],
             "sessions": sessions,
             "notes": [],
+            # WorkoutPlanner.gymSet: the plan is already on the gym set, so the app leaves it as it is.
+            "exerciseSet": 2,
         }
         out.append(
             (
@@ -561,8 +572,10 @@ def profile(existing: dict | None, today: date) -> dict:
     payload["profile.details"] = json.dumps(details, separators=(",", ":"))
     if not payload.get("profile.heightCm"):
         payload["profile.heightCm"] = 175
-    if not payload.get("profile.weightKg"):
-        payload["profile.weightKg"] = END_KG
+    # The latest weigh-in, as the app keeps it (the profile said 78.2 beside a 78.7 weigh-in, 18 Dec). Also where an
+    # earlier seed filled in the flat `END_KG`; a weight the account set itself is kept.
+    if not payload.get("profile.weightKg") or payload.get("profile.weightKg") == END_KG:
+        payload["profile.weightKg"] = weights(today)[-1][2]["kg"]
     if not payload.get("profile.birthday"):
         payload["profile.birthday"] = datetime(1996, 4, 6, tzinfo=TZ).timestamp()
     return payload

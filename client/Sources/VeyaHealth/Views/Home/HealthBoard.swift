@@ -792,7 +792,7 @@ enum BoardSound {
     static func play(_ kind: Kind) {
         if ids[kind] == nil { ids[kind] = make(kind) ?? 0 }
         guard let id = ids[kind], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     private static func tones(_ kind: Kind) -> [Tone] {
@@ -893,7 +893,7 @@ enum BoardSound {
             ]) ?? 0
         }
         guard let id = deckIDs[key], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     private static var storyIDs: [Int: SystemSoundID] = [:]
@@ -908,7 +908,7 @@ enum BoardSound {
             ]) ?? 0
         }
         guard let id = storyIDs[index], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     private static var flickIDs: [Int: SystemSoundID] = [:]
@@ -924,7 +924,7 @@ enum BoardSound {
             ]) ?? 0
         }
         guard let id = flickIDs[step], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     private static var sealIDs: [Int: SystemSoundID] = [:]
@@ -939,7 +939,7 @@ enum BoardSound {
             sealIDs[key] = make(name: "seal-\(key)", tones: [Tone(f: f, to: f * 0.62, d: 0.04, g: g)]) ?? 0
         }
         guard let id = sealIDs[key], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     private static var flameIDs: [Int: SystemSoundID] = [:]
@@ -958,7 +958,7 @@ enum BoardSound {
             flameIDs[n] = make(name: "flame-\(n)", tones: tones) ?? 0
         }
         guard let id = flameIDs[n], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     private static var thumpID: SystemSoundID?
@@ -967,7 +967,7 @@ enum BoardSound {
     static func punchThump() {
         if thumpID == nil { thumpID = make(name: "punch-thump", tones: [Tone(f: 190, to: 70, d: 0.06, g: 0.055)]) ?? 0 }
         guard let id = thumpID, id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     enum Talk: String { case down, key, send, done }
@@ -987,7 +987,7 @@ enum BoardSound {
             talkIDs[kind] = make(name: "talk-\(kind.rawValue)", tones: tones) ?? 0
         }
         guard let id = talkIDs[kind], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     enum Breath: String { case breatheIn, breatheOut, hold, click, tap }
@@ -1007,7 +1007,7 @@ enum BoardSound {
             breathIDs[kind] = make(name: "breath-\(kind.rawValue)", tones: tones) ?? 0
         }
         guard let id = breathIDs[kind], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     enum Sticker: String { case slap, peel }
@@ -1024,7 +1024,7 @@ enum BoardSound {
             stickerIDs[kind] = make(name: "sticker-\(kind.rawValue)", tones: tones) ?? 0
         }
         guard let id = stickerIDs[kind], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     private static var dripIDs: [Int: SystemSoundID] = [:]
@@ -1040,7 +1040,7 @@ enum BoardSound {
             ]) ?? 0
         }
         guard let id = dripIDs[index], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     enum Marble: String { case ridge, knock, wall }
@@ -1058,7 +1058,7 @@ enum BoardSound {
             marbleIDs[kind] = make(name: "marble-\(kind.rawValue)", tones: tones) ?? 0
         }
         guard let id = marbleIDs[kind], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     private static var pebbleIDs: [Int: SystemSoundID] = [:]
@@ -1071,7 +1071,7 @@ enum BoardSound {
             pebbleIDs[index] = make(name: "pebble-\(index)", tones: [Tone(f: f, to: f * 0.6, d: 0.055, g: 0.05)]) ?? 0
         }
         guard let id = pebbleIDs[index], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     private static var arcID: SystemSoundID?
@@ -1082,7 +1082,7 @@ enum BoardSound {
             arcID = make(name: "arc-tick", tones: [Tone(f: 1700, to: 1100, d: 0.028, g: 0.03)]) ?? 0
         }
         guard let id = arcID, id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     enum Pour: Hashable {
@@ -1137,7 +1137,7 @@ enum BoardSound {
             pourIDs[key] = make(name: name, tones: tones) ?? 0
         }
         guard let id = pourIDs[key], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     private static var lookUpID: SystemSoundID?
@@ -1148,7 +1148,7 @@ enum BoardSound {
             lookUpID = make(name: "look-up", tones: [Tone(f: 520, to: 880, d: 0.058, g: 0.045)]) ?? 0
         }
         guard let id = lookUpID, id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     enum ToastSound: String { case click, resolve, drop, fling }
@@ -1168,7 +1168,7 @@ enum BoardSound {
             toastIDs[kind] = make(name: "toast-\(kind.rawValue)", tones: tones) ?? 0
         }
         guard let id = toastIDs[kind], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     enum ConfirmSound: String { case ask, back, confirm }
@@ -1186,7 +1186,7 @@ enum BoardSound {
             confirmIDs[kind] = make(name: "confirm-\(kind.rawValue)", tones: tones) ?? 0
         }
         guard let id = confirmIDs[kind], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     private static var plateIDs: [Int: SystemSoundID] = [:]
@@ -1203,7 +1203,7 @@ enum BoardSound {
             ]) ?? 0
         }
         guard let id = plateIDs[i], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     private static var sunID: SystemSoundID?
@@ -1212,7 +1212,7 @@ enum BoardSound {
     static func sunTick() {
         if sunID == nil { sunID = make(name: "sun-tick", tones: [Tone(f: 1180, d: 0.028, g: 0.03)]) ?? 0 }
         guard let id = sunID, id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     private static var dotIDs: [Bool: SystemSoundID] = [:]
@@ -1225,7 +1225,7 @@ enum BoardSound {
             dotIDs[today] = make(name: today ? "dot-today" : "dot-day", tones: [Tone(f: f, to: f * 0.7, d: 0.045, g: 0.035)]) ?? 0
         }
         guard let id = dotIDs[today], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     private static var pixelIDs: [Bool: SystemSoundID] = [:]
@@ -1238,7 +1238,7 @@ enum BoardSound {
             pixelIDs[pressed] = make(name: pressed ? "pixel-down" : "pixel-up", tones: [tone]) ?? 0
         }
         guard let id = pixelIDs[pressed], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     private static var blurIDs: [Bool: SystemSoundID] = [:]
@@ -1251,7 +1251,7 @@ enum BoardSound {
             blurIDs[holding] = make(name: holding ? "blur-hold" : "blur-let-go", tones: [tone]) ?? 0
         }
         guard let id = blurIDs[holding], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     private static var orbitIDs: [Bool: SystemSoundID] = [:]
@@ -1264,7 +1264,7 @@ enum BoardSound {
             orbitIDs[up] = make(name: up ? "orbit-cw" : "orbit-ccw", tones: [tone]) ?? 0
         }
         guard let id = orbitIDs[up], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     private static var glassID: SystemSoundID?
@@ -1273,7 +1273,7 @@ enum BoardSound {
     static func glassTick() {
         if glassID == nil { glassID = make(name: "glass-slide", tones: [Tone(f: 1700, to: 900, d: 0.045, g: 0.045)]) ?? 0 }
         guard let id = glassID, id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     enum DrumSound: String { case tick, band }
@@ -1287,7 +1287,7 @@ enum BoardSound {
             drumIDs[kind] = make(name: "drum-\(kind.rawValue)", tones: [tone]) ?? 0
         }
         guard let id = drumIDs[kind], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     private static var rulerIDs: [Bool: SystemSoundID] = [:]
@@ -1300,7 +1300,24 @@ enum BoardSound {
             rulerIDs[big] = make(name: big ? "ruler-big" : "ruler", tones: [Tone(f: f, to: f * 0.72, d: 0.014, g: big ? 0.03 : 0.022)]) ?? 0
         }
         guard let id = rulerIDs[big], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
+    }
+
+    private static var beadIDs: [Int: SystemSoundID] = [:]
+
+    /// Beads meeting on the bead rail (Construct Design · bead-rail): a filtered noise click (1700Hz, up to
+    /// 2600Hz) over a low knock (520 → 380Hz), louder the harder they hit, in five steps of speed.
+    static func beadClack(speed: Double) {
+        let step = min(4, Int(max(0, speed - 110) / 300))
+        if beadIDs[step] == nil {
+            let v = 110 + Double(step) * 300 + 150
+            beadIDs[step] = make(name: "bead-\(step)", tones: [
+                Tone(f: 1700 + min(900, v * 0.5), d: 0.022, g: min(0.06, 0.012 + v / 26000), noise: true),
+                Tone(f: 520, to: 380, d: 0.03, g: min(0.03, v / 40000)),
+            ]) ?? 0
+        }
+        guard let id = beadIDs[step], id != 0 else { return }
+        playInterfaceSound(id)
     }
 
     private static var dialIDs: [Int: SystemSoundID] = [:]
@@ -1314,7 +1331,7 @@ enum BoardSound {
             dialIDs[step] = make(name: "dial-\(step)", tones: [Tone(f: f, to: f * 0.6, d: 0.022, g: 0.03)]) ?? 0
         }
         guard let id = dialIDs[step], id != 0 else { return }
-        AudioServicesPlaySystemSound(id)
+        playInterfaceSound(id)
     }
 
     private static func make(_ kind: Kind) -> SystemSoundID? {

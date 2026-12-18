@@ -15,8 +15,10 @@ import UserNotifications
 /// used show as chips under it. Answers come from Apple's on-device model.
 /// See DESIGN.md › Care+ chat and › Care+ everywhere.
 struct CareChatView: View {
-    /// On a photograph (DESIGN.md › Home › On the photograph): its light for the words, its glass.
-    @Environment(\.photoTheme) private var photoTheme
+    /// Never on a photograph: everything here is on the talk box's own pale screen, so the words are ink (the
+    /// photograph's cream made "Ask Care+", the topic and the suggested questions white on white). Nil on purpose,
+    /// and cleared for everything inside too.
+    private let photoTheme: PhotoTheme? = nil
     enum Subject {
         case note(SymptomNote)
         case topic(CareTopic)
@@ -47,6 +49,14 @@ struct CareChatView: View {
         /// Numbers to call, under the answer: once Care+ has shown them they stay for
         /// the rest of the chat (`CareSafety`).
         var lines: [CareSafety.HelpLine] = []
+        /// This week's magazine story on what the answer is about, under it ("Read more in The Health Edit").
+        var story: StoryLink?
+    }
+
+    /// A story in the kept issue: its position there and its headline.
+    private struct StoryLink: Equatable {
+        let index: Int
+        let headline: String
     }
 
     /// What you opened Care+ from (a card's take, an insight, a note): shown as a reference chip above
@@ -66,6 +76,11 @@ struct CareChatView: View {
         case let .topic(topic):
             // Ask Care+ about the whole profile isn't about one thing: no chip.
             guard topic.id != "profile" else { return nil }
+            if topic.isMagazine {
+                // A story from The Health Edit: its headline and standfirst.
+                let dek = topic.summary.components(separatedBy: "\n\n").dropFirst().first ?? ""
+                return Attached(title: topic.title, text: dek, symbol: "newspaper", color: topic.source.color)
+            }
             let take = CareTakes.shared.text(for: topic) ?? topic.take
             return Attached(title: topic.title, text: take.isEmpty ? topic.summary : take, symbol: topic.source.symbol, color: topic.source.color)
         }
@@ -109,6 +124,7 @@ struct CareChatView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.openURL) private var openURL
+    @Environment(\.openMagazine) private var openMagazine
     @Query(sort: \SymptomNote.createdAt) private var notes: [SymptomNote]
     @Query private var documents: [MedicalDocument]
     @Query(sort: \Medication.createdAt) private var medications: [Medication]
@@ -138,9 +154,8 @@ struct CareChatView: View {
         !reduced && quiet && !askedHere && !typing && !speech.listening && !thinking && draft.isEmpty
     }
 
-    private var hearing: Bool { speech.listening || (demoOn && demo.hearing) }
-
-    var body: some View {
+    /// The talk box, filling the display, with `edges` kept clear for the status bar and the home indicator.
+    private func talkBox(edges: EdgeInsets) -> some View {
         TalkBox(
             tone: Self.tone,
             ink: Self.ink,
@@ -151,6 +166,7 @@ struct CareChatView: View {
             glyph: thinking ? .thinking : .none,
             ping: answers + demo.shown,
             sending: sendDown || (demoOn && demo.phase == .send),
+            edges: edges,
             onBack: { dismiss() },
             onType: {
                 touched()
@@ -183,12 +199,27 @@ struct CareChatView: View {
         } screen: {
             screen
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 4)
-        .padding(.bottom, 14)
-        .skyBackground(.pool, entrance: .fade)
+    }
+
+    private var hearing: Bool { speech.listening || (demoOn && demo.hearing) }
+
+    var body: some View {
+        // The box fills the whole display, under the status bar and the home indicator; its screen starts just
+        // under the status bar (14pt into its room, `edges`). The keys sit low, 24pt into the home indicator's room (keys bottom 10pt above
+        // the strip's own bottom margin), so the screen gets that height too. The keyboard still pushes it up.
+        GeometryReader { geo in
+            // With the keyboard up the bottom inset is the keyboard's (the box already ends at its top): the keys sit
+            // right on it. Counting it as the home indicator's room pushed the grill and keys up to the screen's top.
+            let bottom = geo.safeAreaInsets.bottom
+            let keyboardUp = bottom > 60
+            talkBox(edges: EdgeInsets(top: max(0, geo.safeAreaInsets.top - 14), leading: 0,
+                                      bottom: keyboardUp ? 0 : max(0, bottom - 24), trailing: 0))
+                .ignoresSafeArea(.container)
+        }
+        .background(Self.tone.ignoresSafeArea())
+        .environment(\.photoTheme, nil)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(.light)
         .onAppear {
             start()
             // Every time you land here, it opens playing the demo, made from your records.
@@ -331,6 +362,21 @@ struct CareChatView: View {
                             }
                         }
                     }
+                }
+                if message.fromCare, let story = message.story {
+                    // This week's magazine has a story on it: it opens there.
+                    Button { openMagazine(story.index) } label: {
+                        Label("Read more in The Health Edit: \(story.headline)", systemImage: "newspaper")
+                            .font(Typography.caption)
+                            .foregroundStyle(photoTheme?.cream ?? Theme.ink)
+                            .multilineTextAlignment(.leading)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background((photoTheme?.cream ?? Theme.ink).opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Read more in The Health Edit: \(story.headline)")
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -510,6 +556,28 @@ struct CareChatView: View {
             .disabled(speech.listening)
     }
 
+    /// This week's magazine story on what was asked (or, failing that, on what Care+ answered), one this person's
+    /// records point to first; never the story the chat is about, one already linked, or a sensitive one. Worked out
+    /// on this iPhone from the kept issue. See DESIGN.md › Health magazine.
+    private func storyLink(question: String, answer: String) -> StoryLink? {
+        guard AppConfig.shared.magazine, let issue = MagazineIssue.saved else { return nil }
+        var current: Int?
+        var about = question
+        switch subject {
+        case let .topic(topic):
+            if topic.isMagazine { current = topic.id.split(separator: ":").last.flatMap { Int($0) } }
+            if topic.id != "profile" { about = "\(topic.title). \(question)" }
+        case let .note(note):
+            about = "\(note.category.title). \(question)"
+        }
+        let match = MagazineMatch(notes: notes, documents: documents)
+        let asked = HealthTopic.in(about)
+        guard let index = match.story(on: asked, in: issue, except: current)
+            ?? match.story(on: HealthTopic.in(answer), in: issue, except: current),
+            !messages.contains(where: { $0.story?.index == index }) else { return nil }
+        return StoryLink(index: index, headline: issue.stories[index].headline)
+    }
+
     private func buildContext() -> HealthContext.Context {
         switch subject {
         case let .note(note): HealthContext.build(for: note, notes: notes, documents: documents, medications: medications)
@@ -538,8 +606,9 @@ struct CareChatView: View {
     /// all it plays the starter list.
     private func demoAsks() -> [TalkDemo.Ask] {
         var asks: [TalkDemo.Ask] = []
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let today = calendar.startOfDay(for: .now)
+        let todayKey = Day.key(of: today, calendar: calendar)
 
         if let snap = snapshots.first {
             asks.append(TalkDemo.Ask(
@@ -562,15 +631,15 @@ struct CareChatView: View {
         }
 
         if !medications.isEmpty {
-            let due = medications.filter { $0.isDue(on: today) }
-            let done = due.filter { med in !med.times.isEmpty && med.times.allSatisfy { med.log(at: $0, on: today)?.takenAt != nil } }
-            let ordered = due + medications.filter { !$0.isDue(on: today) }
+            let due = medications.filter { $0.isDue(on: todayKey) }
+            let done = due.filter { med in med.dueTimes(on: todayKey).allSatisfy { med.log(at: $0, on: todayKey)?.takenAt != nil } }
+            let ordered = due + medications.filter { !$0.isDue(on: todayKey) }
             asks.append(TalkDemo.Ask(
                 say: "Which medicines are due today?", kind: .list,
                 title: "Medicines today",
                 sub: due.isEmpty ? "None due today" : "\(done.count) of \(due.count) taken",
                 rows: ordered.prefix(4).map { med in
-                    let isDue = med.isDue(on: today)
+                    let isDue = med.isDue(on: todayKey)
                     return TalkDemo.Row(
                         label: "\(med.name) \(med.doseText)",
                         ticked: done.contains { $0 === med },
@@ -638,7 +707,9 @@ struct CareChatView: View {
             }
             let kind: CareAdvisor.Subject = switch about {
             case let .note(note): first ? .firstRead(note.text) : .note(note.text)
-            case let .topic(topic): .insight("\(topic.title). \(topic.summary)")
+            case let .topic(topic): topic.isMagazine
+                ? .story(id: topic.id, headline: topic.title, text: topic.summary)
+                : .insight("\(topic.title). \(topic.summary)")
             }
             // The answer's bubble appears with its first words and grows as more arrive.
             var growing: Int?
@@ -655,8 +726,9 @@ struct CareChatView: View {
             }
             // The crisis reply stands on its own: no record chips under it.
             let references = answer.isCrisis ? [] : profile.references
+            let story = answer.isCrisis || !answer.lines.isEmpty ? nil : storyLink(question: question, answer: answer.text)
             land(
-                Message(fromCare: true, text: answer.text, references: references, lines: answer.lines.isEmpty ? shown : answer.lines),
+                Message(fromCare: true, text: answer.text, references: references, lines: answer.lines.isEmpty ? shown : answer.lines, story: story),
                 at: growing
             )
             if first, case let .note(note) = about { note.careResponse = answer.text }
@@ -672,6 +744,7 @@ struct CareChatView: View {
                 messages[index].text = message.text
                 messages[index].references = message.references
                 messages[index].lines = message.lines
+                messages[index].story = message.story
             } else {
                 messages.append(message)
             }
@@ -691,7 +764,7 @@ struct CareChatView: View {
         guard await MedicationReminders.requestPermission() else {
             return "Notifications are off for Veya Health. Turn them on in Settings and I can remind you."
         }
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let time = calendar.dateComponents([.hour, .minute], from: note.createdAt)
         guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: .now)),
               let fire = calendar.date(bySettingHour: time.hour ?? 20, minute: time.minute ?? 0, second: 0, of: tomorrow)
@@ -704,7 +777,7 @@ struct CareChatView: View {
         let request = UNNotificationRequest(
             identifier: "note.reminder.\(Int(fire.timeIntervalSince1970))",
             content: content,
-            trigger: UNCalendarNotificationTrigger(dateMatching: calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fire), repeats: false)
+            trigger: UNCalendarNotificationTrigger(dateMatching: Day.trigger(fire), repeats: false)
         )
         UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
         return "Done. I'll remind you tomorrow at \(fire.formatted(date: .omitted, time: .shortened)) to log how you feel."

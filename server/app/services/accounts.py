@@ -5,6 +5,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -36,6 +37,18 @@ async def sign_in(
         await session.flush()
         found = Identity(user_id=user.id, provider=identity.provider, subject=identity.subject, email=identity.email)
         session.add(found)
+        try:
+            await session.flush()
+        except IntegrityError:
+            # The same first sign-in sent twice at once (a double tap, two phones): the other one made the account.
+            await session.rollback()
+            found = await session.scalar(
+                select(Identity).where(Identity.provider == identity.provider, Identity.subject == identity.subject)
+            )
+            if found is None:
+                raise
+            is_new = False
+            user = await session.get_one(User, found.user_id)
     else:
         user = await session.get_one(User, found.user_id)
         if identity.email and identity.email != found.email:

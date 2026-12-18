@@ -35,6 +35,8 @@ struct MyFitnessSection: View {
     @AppStorage(HealthDetails.key) private var detailsJSON = ""
     @AppStorage(ProfileKeys.name) private var name = ""
     @AppStorage(ProfileKeys.watchConnected) private var watchConnected = false
+    /// The cards hidden from the arrow by the title (7 Dec); any of them can be.
+    @AppStorage(HiddenCards.myFitnessKey) private var hiddenRaw = ""
     private let profileWatch = ProfileWatch()
     /// The intro's third photograph, which My Health stands this side on (DESIGN.md › Home › On the photograph).
     @Environment(\.photoTheme) private var photoEnvironment
@@ -48,8 +50,10 @@ struct MyFitnessSection: View {
 
         VStack(spacing: gap) {
             // Today's food and Fitness history are lights in the blur contexts above now (5 Dec, MyHealthView).
+            let hidden = HiddenCards.decode(hiddenRaw)
+            let tiles = FitnessTile.standard.filter { !hidden.contains($0.rawValue) }
             HealthBoard(
-                tiles: FitnessTile.standard,
+                tiles: tiles,
                 storageKey: "myFitness.cardOrder",
                 gap: gap,
                 revealDelay: 0.14,
@@ -72,6 +76,15 @@ struct MyFitnessSection: View {
                 case .challenge:
                     challengeCard
                 }
+            }
+            if tiles.isEmpty {
+                Text("All of My Fitness's cards are hidden. Tap the arrow by My Fitness to show them again.")
+                    .font(Typography.subtext)
+                    .foregroundStyle(photo.soft)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 24)
             }
         }
     }
@@ -96,7 +109,8 @@ struct MyFitnessSection: View {
 
     private func foodLine(_ summary: FitnessSummary, targets: FitnessTargets, hide: Bool) -> String {
         let today = summary.total(on: .now)
-        if today.isEmpty { return "Log your first meal" }
+        // "First" only for someone who's never logged one ("Log your first meal" on a 64-day streak, 18 Dec).
+        if today.isEmpty { return summary.foods.isEmpty ? "Log your first meal" : "Nothing logged yet today" }
         if hide { return "\(summary.foods(on: .now).count) logged today" }
         return "\(FoodText.kcal(today.calories)) of \(targets.calories.formatted()) kcal"
     }
@@ -223,7 +237,7 @@ struct MyFitnessSection: View {
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 14)
-            Label(running.map { "\($0.title) · \($0.streak)-day streak" } ?? "Start a challenge", systemImage: running == nil ? "plus.circle.fill" : "flame.fill")
+            Label(running.map { "\($0.title) · \($0.streak)-day streak" } ?? "Start a fitness challenge", systemImage: running == nil ? "plus.circle.fill" : "flame.fill")
                 .font(Typography.caption)
                 .lineLimit(2)
                 .frame(maxWidth: 150, alignment: .leading)
@@ -237,7 +251,8 @@ struct MyFitnessSection: View {
             // Construct's orbit text (5 Dec, in place of the streak flame, as on Personal Challenges): "Fitness
             // Challenges" round the ring in the photograph's light, the running one and its streak turning the
             // other way on the inked disc, a sparkle in the middle. It plays by itself; the card opens it.
-            let streak = running.map { "\($0.title) · \($0.streak)-day streak" } ?? "Start a challenge"
+            // "A fitness challenge": a health challenge may be running, and this card isn't about that one (18 Dec).
+            let streak = running.map { "\($0.title) · \($0.streak)-day streak" } ?? "Start a fitness challenge"
             OrbitText(
                 text: "Fitness Challenges",
                 inner: streak,
@@ -367,7 +382,7 @@ enum FitnessReadiness {
             return Today(read: .unknown, title: data.isSample ? "Sample numbers, not yours" : "Connect Apple Health",
                          detail: "Connect Apple Health in Daily Metrics: your resting heart rate and sleep tell how ready you are to train.")
         }
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let now = data.exactDay(.now) ?? MetricDay()
         let usualDays = (7..<35).compactMap { offset -> Double? in
             guard let day = calendar.date(byAdding: .day, value: -offset, to: .now) else { return nil }

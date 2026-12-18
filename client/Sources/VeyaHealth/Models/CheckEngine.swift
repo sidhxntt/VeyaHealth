@@ -196,10 +196,12 @@ enum CheckEngine {
                 let formatter = DateFormatter()
                 formatter.dateFormat = "d MMM yyyy"
                 formatter.locale = Locale(identifier: "en_GB")
-                let year = Calendar.current.component(.year, from: .now)
+                formatter.calendar = Day.calendar
+                formatter.timeZone = Day.calendar.timeZone
+                let year = Day.calendar.component(.year, from: .now)
                 for candidate in [year, year + 1] {
                     if let date = formatter.date(from: "\(day) \(parts[1].capitalized) \(candidate)"), date > .now {
-                        return .once(Day.time(minute, on: date))
+                        return .once(Day.time(minute, on: Day.key(of: date)))
                     }
                 }
             }
@@ -227,7 +229,7 @@ enum CheckEngine {
     }
 
     static func status(for goal: PersonalGoal, records: Records, now: Date = Day.now) -> CheckStatus {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let today = calendar.startOfDay(for: now)
         func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: -offset, to: today) ?? today }
         func number(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(0...1))) }
@@ -284,7 +286,7 @@ enum CheckEngine {
             guard !energyGoals.isEmpty else {
                 return CheckStatus(state: .unsupported, headline: "Needs energy ratings", detail: "Add the goal \"Rate my energy…\" so you rate it each day on Home.")
             }
-            let ratings = (0..<days).map { offset in energyGoals.compactMap { $0.log(on: day(offset))?.value }.min() }
+            let ratings = (0..<days).map { offset in energyGoals.compactMap { $0.log(on: Day.key(of: day(offset), calendar: calendar))?.value }.min() }
             let crossed = ratings.allSatisfy { ($0 ?? 99) < line }
             return CheckStatus(state: crossed ? .triggered : .clear,
                                headline: crossed ? "Energy under \(number(line)) of 5 \(span(days))" : "All clear",
@@ -311,9 +313,10 @@ enum CheckEngine {
         case let .lateDose(minutes):
             let minuteNow = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
             var late: [String] = []
-            for medication in records.medications where medication.schedule != .asNeeded && medication.isDue(on: now) {
-                for time in medication.times where minuteNow - time > minutes {
-                    let log = medication.log(at: time, on: now)
+            let todayKey = Day.key(of: now, calendar: calendar)
+            for medication in records.medications where medication.schedule != .asNeeded && medication.isDue(on: todayKey) {
+                for time in medication.dueTimes(on: todayKey) where minuteNow - time > minutes {
+                    let log = medication.log(at: time, on: todayKey)
                     if log?.takenAt == nil && log?.skipped != true { late.append("\(medication.name) (\(MedicationText.time(time)))") }
                 }
             }
@@ -488,7 +491,7 @@ enum CheckEngine {
             let label = days == 14 ? "Every 2 weeks" : days == 30 ? "Every month" : days == 91 ? "Every 3 months" : days == 182 ? "Every 6 months" : days == 365 ? "Once a year" : "Every \(days) days"
             return "\(label) at \(clock(minute)) · next \(nextOccurrence(every: days, minute: minute, from: start).formatted(.dateTime.day().month(.abbreviated)))"
         case let .dailyFor(days, minute):
-            let end = Calendar.current.date(byAdding: .day, value: days, to: start) ?? start
+            let end = Day.calendar.date(byAdding: .day, value: days, to: start) ?? start
             return end > .now ? "Every day at \(clock(minute)) until \(end.formatted(.dateTime.day().month(.abbreviated)))" : "Finished"
         case let .once(date): return "On \(date.formatted(.dateTime.day().month(.abbreviated))) at \(date.formatted(date: .omitted, time: .shortened))"
         case let .covered(reason): return reason
@@ -496,13 +499,13 @@ enum CheckEngine {
     }
 
     private static func nextOccurrence(every days: Int, minute: Int, from start: Date) -> Date {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         // Whole days on, then the clock time on that date, so a clock change in between doesn't shift it an hour.
         var day = calendar.startOfDay(for: start)
-        var date = Day.time(minute, on: day, calendar: calendar)
+        var date = Day.time(minute, on: Day.key(of: day, calendar: calendar), calendar: calendar)
         while date <= .now {
             day = calendar.date(byAdding: .day, value: days, to: day) ?? day.addingTimeInterval(86_400)
-            date = Day.time(minute, on: day, calendar: calendar)
+            date = Day.time(minute, on: Day.key(of: day, calendar: calendar), calendar: calendar)
         }
         return date
     }
@@ -580,6 +583,7 @@ enum CheckEngine {
         MensCache.refresh(in: context)
         MindCache.refresh(in: context)
         FitnessCache.refresh(in: context)
+        DoseCache.refresh(in: context)
         evaluate(in: context, now: .now, reminders: false)
     }
 
@@ -623,7 +627,7 @@ enum CheckEngine {
     /// One notification schedule per reminder check, replacing the last set.
     private static func scheduleReminders(_ checks: [PersonalGoal]) {
         let center = UNUserNotificationCenter.current()
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         Task {
             let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
             guard granted else { return }
@@ -647,17 +651,17 @@ enum CheckEngine {
                     requests.append(UNNotificationRequest(identifier: id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: DateComponents(hour: minute / 60, minute: minute % 60, weekday: weekday), repeats: true)))
                 case let .every(days, minute):
                     let next = nextOccurrence(every: days, minute: minute, from: goal.createdAt)
-                    requests.append(UNNotificationRequest(identifier: id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: calendar.dateComponents([.year, .month, .day, .hour, .minute], from: next), repeats: false)))
+                    requests.append(UNNotificationRequest(identifier: id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: Day.trigger(next), repeats: false)))
                 case let .dailyFor(days, minute):
                     for offset in 0..<days {
                         guard let day = calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: goal.createdAt)) else { continue }
-                        let fire = Day.time(minute, on: day, calendar: calendar)
+                        let fire = Day.time(minute, on: Day.key(of: day, calendar: calendar), calendar: calendar)
                         guard fire > .now else { continue }
-                        requests.append(UNNotificationRequest(identifier: "\(id).\(offset)", content: content, trigger: UNCalendarNotificationTrigger(dateMatching: calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fire), repeats: false)))
+                        requests.append(UNNotificationRequest(identifier: "\(id).\(offset)", content: content, trigger: UNCalendarNotificationTrigger(dateMatching: Day.trigger(fire), repeats: false)))
                     }
                 case let .once(date):
                     if date > .now {
-                        requests.append(UNNotificationRequest(identifier: id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date), repeats: false)))
+                        requests.append(UNNotificationRequest(identifier: id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: Day.trigger(date), repeats: false)))
                     }
                 case .covered:
                     break

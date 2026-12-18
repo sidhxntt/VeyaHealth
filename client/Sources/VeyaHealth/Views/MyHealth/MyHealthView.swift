@@ -48,6 +48,12 @@ struct MyHealthView: View {
     @AppStorage(WaterLog.key) private var waterDaysJSON = "{}"
     /// A card is being held and moved, so the page stays still under it.
     @State private var boardHolding = false
+    /// The cards each side hides (7 Dec), and the sheet that shows or hides them, from the arrow by the title.
+    @AppStorage(HiddenCards.myHealthKey) private var hiddenHealth = ""
+    @AppStorage(HiddenCards.myFitnessKey) private var hiddenFitness = ""
+    @State private var editingCards = false
+    /// Profile › Health data › Edit cards: the arrow by the title shows only while it's on.
+    @AppStorage(HiddenCards.editingKey) private var cardEditing = false
     private let profileWatch = ProfileWatch()
 
     private let margin: CGFloat = 24
@@ -95,6 +101,18 @@ struct MyHealthView: View {
             }
         }
         .animation(.snappy, value: fitness)
+        .animation(.spring(duration: 0.4, bounce: 0.2), value: cardEditing)
+        .sheet(isPresented: $editingCards) {
+            BoardCardsSheet(
+                title: fitness ? "My Fitness" : "My Health",
+                cards: fitness ? fitnessCards : healthCards,
+                hiddenRaw: fitness ? $hiddenFitness : $hiddenHealth
+            )
+            .presentationDetents([.medium, .large])
+            .photoSheet(fitness ? .fitness : .health)
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(32)
+        }
         .enableInjection()
     }
 
@@ -149,7 +167,8 @@ struct MyHealthView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
             }
-            // The screen's heading (5 Dec: taken off the hero card, which is all photograph now).
+            // The screen's heading (5 Dec: taken off the hero card, which is all photograph now), and beside it
+            // a small arrow (7 Dec) that opens the cards to show or hide.
             Text(title)
                 .font(Typography.title)
                 .foregroundStyle(photo.cream)
@@ -158,6 +177,20 @@ struct MyHealthView: View {
                 .contentTransition(.opacity)
                 .animation(.easeInOut(duration: 0.3), value: title)
                 .accessibilityAddTraits(.isHeader)
+            if cardEditing {
+                Button { editingCards = true } label: {
+                    Image(systemName: "chevron.down")
+                        .font(Typography.subtext)
+                        .foregroundStyle(photo.cream.opacity(0.85))
+                        .frame(width: 30, height: 30)
+                        .background(photo.cream.opacity(0.12), in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
+                .accessibilityLabel("Show or hide \(title)'s cards")
+            }
             Spacer(minLength: 8)
             // Construct's icon plate: two lit glass balls (icons, so not the async button), the light
             // travelling between them. Water in water blue, you in the score's colour
@@ -242,13 +275,49 @@ struct MyHealthView: View {
     }
 
     /// The cards on the board, in their usual order: Women's and Men's Health only when turned on.
-    private var boardTiles: [MyHealthTile] {
+    /// Every card My Health can show for this person.
+    private var allBoardTiles: [MyHealthTile] {
         // Workouts leave the board for My Fitness (with food); Mind takes their place.
         var tiles: [MyHealthTile] = [.profile, .goals, .mind, .medicines]
         if UserProfile.current.womensHealthEnabled { tiles.append(.womensHealth) }
         if UserProfile.current.mensHealthEnabled { tiles.append(.mensHealth) }
         tiles.append(.challenges)
         return tiles
+    }
+
+    /// The cards on the board: all but the hidden ones; Overall Health Profile can't be hidden.
+    private var boardTiles: [MyHealthTile] {
+        let hidden = HiddenCards.decode(hiddenHealth)
+        return allBoardTiles.filter { $0 == .profile || !hidden.contains($0.rawValue) }
+    }
+
+    private var healthCards: [BoardCardsSheet.Card] {
+        allBoardTiles.map { tile in
+            switch tile {
+            case .profile: .init(id: tile.rawValue, name: "Overall Health Profile", symbol: "heart.text.square.fill", locked: true)
+            case .goals: .init(id: tile.rawValue, name: "Personal Goals and Checks", symbol: "target")
+            case .workouts: .init(id: tile.rawValue, name: "Personal Workout Plans", symbol: "figure.run")
+            case .mind: .init(id: tile.rawValue, name: "Mind, Mood and Check-ins", symbol: "brain.head.profile")
+            case .medicines: .init(id: tile.rawValue, name: "Medicines Reminder Logging", symbol: "pills.fill")
+            case .womensHealth: .init(id: tile.rawValue, name: "Women's Health", symbol: "figure.stand.dress")
+            case .mensHealth: .init(id: tile.rawValue, name: "Men's Health", symbol: "figure.stand")
+            case .challenges: .init(id: tile.rawValue, name: "Personal Challenges", symbol: "flame.fill")
+            }
+        }
+    }
+
+    /// My Fitness's cards: any of them can be hidden.
+    private var fitnessCards: [BoardCardsSheet.Card] {
+        FitnessTile.standard.map { tile in
+            switch tile {
+            case .food: .init(id: tile.rawValue, name: "Food and Calories", symbol: "fork.knife")
+            case .workouts: .init(id: tile.rawValue, name: "Personal Workout Plans", symbol: "figure.run")
+            case .weight: .init(id: tile.rawValue, name: "Weight and Body", symbol: "scalemass.fill")
+            case .goals: .init(id: tile.rawValue, name: "Fitness Goals and Checks", symbol: "target")
+            case .activity: .init(id: tile.rawValue, name: "Activity", symbol: "flame.fill")
+            case .challenge: .init(id: tile.rawValue, name: "Fitness Challenges", symbol: "trophy.fill")
+            }
+        }
     }
 
     /// Opens a card, unless it was just being moved on the board.
@@ -324,18 +393,22 @@ struct MyHealthView: View {
             return "How are you feeling?"
         }
         let word = MindStyle.words[min(max(Int(mood.rounded()) - 1, 0), 4)]
-        if Calendar.current.isDateInToday(last.day) { return "Feeling \(word.lowercased()) today" }
+        if Day.calendar.isDateInToday(last.day) { return "Feeling \(word.lowercased()) today" }
         return "Last: \(word) · check in"
     }
 
     private var medicinesLine: String {
         if medications.isEmpty { return "Add a medicine" }
-        let next = medications
-            .filter { $0.schedule != .asNeeded && $0.isDue(on: Day.now) }
-            .flatMap { medication in medication.times.filter { medication.log(at: $0, on: Day.now) == nil } }
-            .min()
-        guard let next else { return "All done today" }
-        return "Next: \(MedicationText.time(next))"
+        let open = medications
+            .filter { $0.schedule != .asNeeded && $0.isDue(on: Day.today) }
+            .flatMap { medication in medication.dueTimes(on: Day.today).filter { medication.log(at: $0, on: Day.today) == nil } }
+        guard !open.isEmpty else { return "All done today" }
+        // "Next" is the next one still to come; doses already past are late, not next ("Next: 9:00 AM" at 11 PM).
+        let parts = Day.calendar.dateComponents([.hour, .minute], from: .now)
+        let minuteNow = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+        let late = open.filter { $0 < minuteNow }.count
+        guard let next = open.filter({ $0 >= minuteNow }).min() else { return "\(late) late today" }
+        return late == 0 ? "Next: \(MedicationText.time(next))" : "\(late) late · next \(MedicationText.time(next))"
     }
 
     /// Full-width pink card: the title top-left and the streak bottom-left, with

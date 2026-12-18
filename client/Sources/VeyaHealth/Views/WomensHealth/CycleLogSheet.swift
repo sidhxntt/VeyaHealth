@@ -24,7 +24,7 @@ struct CycleLogSheet: View {
     private let rose = CyclePhase.menstrual.color
 
     private var existing: CycleEntry? {
-        let key = Day.key(for: day)
+        let key = Day.key(of: day)
         return entries.first { $0.day == key }
     }
 
@@ -33,7 +33,7 @@ struct CycleLogSheet: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(Calendar.current.isDateInToday(day) ? "Today" : day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                        Text(Day.calendar.isDateInToday(day) ? "Today" : day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
                             .font(Typography.cardTitle)
                             .accessibilityAddTraits(.isHeader)
                         Text("How's your body?")
@@ -146,7 +146,7 @@ struct CycleLogSheet: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .skyBackground(.labs, entrance: .zoom)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .sensoryFeedback(.selection, trigger: flow)
         .onAppear {
             guard !loaded else { return }

@@ -131,6 +131,13 @@ stays Python (FastAPI), only the workflow is copied.
       goes to the server and to Anthropic.
 - [ ] Medical disclaimer in Care+ (in place), and delete account (built).
 - [ ] Privacy policy and terms reviewed by a lawyer: DPDP Act, sync and encryption, Anthropic.
+- [ ] A doctor reviews every row of `docs/medical-knowledge.md` (none is reviewed yet), and the parts of the app it lists
+      as not swept. Before the App Store release, not TestFlight.
+- [ ] The same lawyer reads `docs/disclaimers.md`: every disclaimer and hard rule, word for word.
+- [ ] App Privacy answers match `docs/care-plus.md` › What leaves the phone; confirm how long Anthropic keeps API requests.
+- [ ] Read `License.txt` in C-DAC's Common Drug Codes for India before using it for brand names (`docs/data-sources.md`).
+- [ ] The website's legal pages share one "Updated" date (17 Nov 2026); the Medical Disclaimer changed on 7 Dec 2026.
+- [ ] The rest of the 65 questions: `docs/profile-questions.md` (19 handled, 25 limited, 17 not yet, 2 deferred, 2 not checked).
 
 ## 8. From the edge-case audit (5 Dec 2026)
 

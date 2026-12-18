@@ -287,7 +287,7 @@ private struct SkyGround: ViewModifier {
     func body(content: Content) -> some View {
         if let photo {
             content
-                .environment(\.colorScheme, .dark)
+                .environment(\.colorScheme, photo.scheme)
                 .background { PhotoGround(theme: photo, still: reduceMotion, inner: true) }
         } else {
             content.background(SkyBackground(sky))

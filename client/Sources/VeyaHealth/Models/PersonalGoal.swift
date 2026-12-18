@@ -7,6 +7,8 @@ import SwiftData
 final class PersonalGoal {
     /// Its id on the server and on every other device (see SyncEngine).
     var syncID: String = UUID().uuidString
+    /// A newer app's fields from the last pull, kept to send back (SyncRecords › SyncUnknown).
+    var syncUnknown: String = ""
     var areaID: String
     var kindID: String
     var text: String
@@ -29,8 +31,9 @@ final class PersonalGoal {
     var area: TrackArea { TrackArea(rawValue: areaID) ?? .sleep }
     var kind: GoalKind { GoalKind(rawValue: kindID) ?? .goal }
 
+    /// The check-in on the day `date` (a key).
     func log(on date: Date) -> GoalLog? {
-        let day = Day.key(for: date)
+        let day = Day.key(fromKey: date)
         return logs.first { $0.day == day }
     }
 
@@ -43,13 +46,16 @@ final class PersonalGoal {
 final class GoalLog {
     /// Its id on the server and on every other device (see SyncEngine).
     var syncID: String = UUID().uuidString
+    /// A newer app's fields from the last pull, kept to send back (SyncRecords › SyncUnknown).
+    var syncUnknown: String = ""
     var day: Date
     var value: Double
     var loggedAt: Date
     var goal: PersonalGoal?
 
+    /// `day` is a day key (`Day.today` for one made now).
     init(day: Date, value: Double) {
-        self.day = Day.key(for: day)
+        self.day = Day.key(fromKey: day)
         self.value = value
         self.loggedAt = .now
     }
@@ -341,8 +347,8 @@ enum TrackArea: String, CaseIterable, Identifiable, Hashable {
             "Log my period and body every day this month.",
             "Do 3 sets of pelvic floor exercises every day.",
             "Eat an iron-rich food every day during my period.",
-            "Take my folic acid or prenatal vitamin every day.",
-            "Get calcium and vitamin D from food or supplements every day.",
+            "Ask my doctor whether I need folic acid or a prenatal vitamin.",
+            "Eat a calcium-rich food every day: milk, curd, ragi, tofu or greens.",
             "Use a heat pad, a walk or stretching for period pain before reaching for painkillers.",
         ]
         case (.womensHealth, .check): [
@@ -528,7 +534,7 @@ struct GoalMetric: Identifiable, Hashable {
             var parts = DateComponents()
             parts.hour = minutes / 60
             parts.minute = minutes % 60
-            let date = Calendar.current.date(from: parts) ?? .now
+            let date = Day.calendar.date(from: parts) ?? .now
             return date.formatted(date: .omitted, time: .shortened)
         }
         let number = step < 1 && value.rounded() != value

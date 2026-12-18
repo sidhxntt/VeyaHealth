@@ -35,6 +35,17 @@ struct ProfileRule: Identifiable {
         ProfileRule(id: "mind-notes", title: "Symptoms on low days", detail: "Headache, stomach, tiredness or sleep notes that fall on low-mood days in the last month.", sources: [.symptoms], prefixes: ["mind-notes"]),
         ProfileRule(id: "rx-steps", title: "Moving more after a medicine", detail: "Steps before and after a medicine meant to get you moving or feeling better.", sources: [.prescriptions, .metrics], prefixes: ["rx-steps-"]),
 
+        // Findings read against each other (Models/ProfileReconcile.swift, docs/profile-rules.md).
+        ProfileRule(id: "labs-sleep", title: "Tiredness: your tests against your sleep", detail: "Two or more notes about tiredness in 30 days, read with the newest result of every test that can cause tiredness (last 6 months) and your sleep over 2 weeks against your usual. Says which way they point, and says so when they disagree.", sources: [.labs, .metrics, .symptoms], prefixes: ["labs-sleep"]),
+        ProfileRule(id: "sleep-felt", title: "Sleep as you felt it, against the reading", detail: "Two or more notes in 30 days that call the night bad, on nights counted as 7 hours or more. Both can be true; it's context, not a score change.", sources: [.symptoms, .metrics], prefixes: ["sleep-felt"]),
+        ProfileRule(id: "doses-lab", title: "Doses taken, against a repeated test", detail: "A panel tested before and after a prescription, read with the doses logged in Medicines in between. Under 70% logged with no improvement, or 90% and over with no improvement, is one to watch.", sources: [.labs, .prescriptions], prefixes: ["doses-lab-"]),
+        ProfileRule(id: "effort-lab", title: "Moving more while a result got worse", detail: "A heart or sugar result further out of range than the time before, while your steps went up by a tenth or more between the two tests.", sources: [.labs, .metrics], prefixes: ["effort-lab-"]),
+        ProfileRule(id: "mind-two-ways", title: "Mood taps against a check-in", detail: "Daily moods averaging 3.8 of 5 or more over 30 days, next to a PHQ-9 or GAD-7 of 10 or more in the same month. It's context, not a score change.", sources: [.symptoms], prefixes: ["mind-two-ways"]),
+        ProfileRule(id: "lab-silent", title: "Results nothing else mentions", detail: "A result out of range in the last 6 months that no symptom, medicine or condition in your records connects to. One to watch even when you feel fine.", sources: [.labs], prefixes: ["lab-silent-"]),
+        ProfileRule(id: "unexplained", title: "Notes nothing explains", detail: "Four or more notes of one kind in 30 days that none of your other records moves with. Said plainly, so you can tell your doctor as it is.", sources: [.symptoms], prefixes: ["unexplained-"]),
+        ProfileRule(id: "tradeoff", title: "One medicine, two effects", detail: "A finding that a prescription is helping and another about the same prescription that needs watching, shown as one trade-off. It adds nothing to the score: the two findings already count.", sources: [.prescriptions], prefixes: ["tradeoff-"]),
+        ProfileRule(id: "group", title: "Findings about the same part of you", detail: "Three or more findings to watch, from at least two sources, about the same area (heart, energy, sleep, mood), shown together. It adds nothing to the score.", sources: [.labs, .symptoms, .metrics], prefixes: ["group-"]),
+
         ProfileRule(id: "you-allergy", title: "Allergies against prescriptions", detail: "A prescribed medicine that matches an allergy you've listed, by name or by family (penicillins, NSAIDs, sulfa drugs). Always one to watch.", sources: [.prescriptions], you: true, uses: "Allergies", prefixes: ["you-allergy-"]),
         ProfileRule(id: "you-conditions", title: "Conditions against their tests", detail: "Diabetes against HbA1c and glucose, cholesterol against LDL and triglycerides, thyroid against TSH. In range is helping; out of range, over 6 months old or never tested is one to watch.", sources: [.labs], you: true, uses: "Conditions", prefixes: ["you-untested-", "you-stale-", "you-in-range-", "you-out-of-range-"]),
         ProfileRule(id: "you-bp", title: "Blood pressure and its treatment", detail: "High blood pressure in your profile against blood-pressure medicine in your prescriptions.", sources: [.prescriptions], you: true, uses: "Conditions", prefixes: ["you-bp-"]),
@@ -98,7 +109,7 @@ struct ProfileExplainView: View {
     @Query private var documents: [MedicalDocument]
 
     private let person = UserProfile.current
-    private let calendar = Calendar.current
+    private var calendar: Calendar { Day.calendar }
 
     // MARK: What it covers
 
@@ -175,7 +186,7 @@ struct ProfileExplainView: View {
         }
         .scrollIndicators(.hidden)
         .skyBackground(.myHealth)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .presentationDetents([.large])
         .photoSheet(photoTheme)
         .presentationDragIndicator(.visible)
@@ -197,7 +208,8 @@ struct ProfileExplainView: View {
                         .font(Typography.cardTitle)
                         .foregroundStyle(bandColor)
                 }
-                lead("Your score comes only from connections: places where two of your records, or your records and your profile, say something about each other. Nothing is guessed from one number on its own.")
+                lead("Your score comes from connections: places where two of your records, or your records and your profile, say something about each other. A result out of range counts too, even when nothing else mentions it. It isn't a diagnosis or a measure of how healthy you are.")
+                if let held = profile.held { lead(held) }
                 if let mixed = profile.disagreement { lead(mixed) }
             case let .source(source):
                 Eyebrow("Source", color: (photoTheme?.tone ?? Sky.myHealth.eyebrow))

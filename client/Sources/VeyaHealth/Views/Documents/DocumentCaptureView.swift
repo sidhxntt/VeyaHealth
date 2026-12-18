@@ -24,6 +24,18 @@ struct DocumentCaptureView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @State private var pages: [UIImage] = []
+    /// A PDF from Files, kept as it is (its pages are drawn when they show, and saved one at a time with their own
+    /// text), so a 40-page report never sits in memory as 40 pictures.
+    /// Open (unlocked, when it had a password): its pages are drawn and saved from this document, never re-read from
+    /// the file, whose bytes stay encrypted.
+    @State private var pdf: PDFDocument?
+    /// A PDF from Files that has a password, while its password is asked for. The password lives only in `password`
+    /// while the alert is up, and is cleared as soon as it's tried or the alert is cancelled: never stored or sent.
+    @State private var lockedPDF: Data?
+    @State private var password = ""
+    @State private var askingPassword = false
+    @State private var wrongPassword = false
+    @State private var saving = false
     @State private var source: DocumentSource = .scan
     @State private var pageIndex = 0
     @State private var showScanner = false
@@ -52,10 +64,10 @@ struct DocumentCaptureView: View {
         .safeAreaInset(edge: .bottom) {
             DocumentsBar(
                 selected: .none,
-                centerSymbol: pages.isEmpty ? "doc.viewfinder" : "checkmark",
-                centerLabel: pages.isEmpty ? "Scan" : "Save",
+                centerSymbol: pageCount == 0 ? "doc.viewfinder" : "checkmark",
+                centerLabel: pageCount == 0 ? "Scan" : (saving ? "Saving" : "Save"),
                 onRecords: onRecords,
-                onUpload: { pages.isEmpty ? startScan() : save() },
+                onUpload: { pageCount == 0 ? startScan() : save() },
                 onTrends: onTrends
             )
             .environment(\.photoTheme, DocumentsHubView.photo(kind))
@@ -73,6 +85,16 @@ struct DocumentCaptureView: View {
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.pdf, .image]) { result in
             importFile(result)
         }
+        // iOS's own alert, as Rename asks for a title (DESIGN.md: system-drawn pieces keep iOS's font).
+        .alert("This PDF has a password", isPresented: $askingPassword) {
+            SecureField("Password", text: $password)
+            Button("Open", action: unlockPDF)
+            Button("Cancel", role: .cancel, action: cancelUnlock)
+        } message: {
+            if wrongPassword {
+                Text("That password didn't open it. Try again.")
+            }
+        }
         .onChange(of: photoItems) { _, items in
             Task { await loadPhotos(items) }
         }
@@ -83,8 +105,13 @@ struct DocumentCaptureView: View {
 
     // MARK: Frame
 
+    /// Pages to check and save: the PDF's (up to `DocumentStore.maxPages`) or the scan's and photos'.
+    private var pageCount: Int {
+        pdf.map { min($0.pageCount, DocumentStore.maxPages) } ?? pages.count
+    }
+
     @ViewBuilder private var frame: some View {
-        if pages.isEmpty {
+        if pageCount == 0 {
             start
         } else {
             preview
@@ -204,23 +231,21 @@ struct DocumentCaptureView: View {
     private var preview: some View {
         VStack(spacing: 12) {
             TabView(selection: $pageIndex) {
-                ForEach(pages.indices, id: \.self) { index in
-                    Image(uiImage: pages[index])
-                        .resizable()
-                        .scaledToFit()
+                ForEach(0..<pageCount, id: \.self) { index in
+                    pageImage(index)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .shadow(color: (photoTheme?.deep ?? Theme.ink).opacity(0.12), radius: 10, y: 6)
                         .padding(.horizontal, 36)
                         .padding(.vertical, 22)
                         .tag(index)
-                        .accessibilityLabel("Page \(index + 1) of \(pages.count)")
+                        .accessibilityLabel("Page \(index + 1) of \(pageCount)")
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .frame(maxHeight: .infinity)
             .adaptiveGlass(radius: 28, shadow: false)
             .overlay(alignment: .topLeading) {
-                Text("\(pageIndex + 1) of \(pages.count)")
+                Text("\(pageIndex + 1) of \(pageCount)")
                     .font(Typography.caption)
                     .foregroundStyle(Theme.ink)
                     .padding(.horizontal, 10)
@@ -237,7 +262,7 @@ struct DocumentCaptureView: View {
                     actionChip("Files", symbol: "folder")
                 }
                 Button {
-                    withAnimation { pages = []; pageIndex = 0; message = nil }
+                    withAnimation { pages = []; pdf = nil; pageIndex = 0; message = nil }
                 } label: {
                     actionChip("Start over", symbol: "arrow.counterclockwise")
                 }
@@ -246,6 +271,17 @@ struct DocumentCaptureView: View {
             Text("Tap Save below when the pages look right.")
                 .font(Typography.caption)
                 .foregroundStyle((photoTheme?.soft ?? Theme.subtle))
+        }
+    }
+
+    /// One page to check: a captured picture, or a PDF page drawn when it shows.
+    @ViewBuilder private func pageImage(_ index: Int) -> some View {
+        if let pdf, let page = pdf.page(at: index) {
+            PDFPagePicture(page: page)
+        } else if pages.indices.contains(index) {
+            Image(uiImage: pages[index])
+                .resizable()
+                .scaledToFit()
         }
     }
 
@@ -282,6 +318,7 @@ struct DocumentCaptureView: View {
         guard !images.isEmpty else { return }
         withAnimation {
             pages = images
+            pdf = nil
             source = newSource
             pageIndex = 0
             message = nil
@@ -305,40 +342,133 @@ struct DocumentCaptureView: View {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
 
-        if url.pathExtension.lowercased() == "pdf", let pdf = PDFDocument(url: url) {
-            let images = (0..<min(pdf.pageCount, 10)).compactMap { index -> UIImage? in
-                guard let page = pdf.page(at: index) else { return nil }
-                let bounds = page.bounds(for: .mediaBox)
-                let scale = 2000 / max(bounds.width, bounds.height)
-                return page.thumbnail(of: CGSize(width: bounds.width * scale, height: bounds.height * scale), for: .mediaBox)
-            }
-            use(images, from: .files)
-            if pdf.pageCount > 10 {
-                Toasts.shared.warning("Only the first 10 pages were added", "Add the rest as another \(kind.singular.lowercased()).", id: "pdf-pages")
-            }
-        } else if let data = try? Data(contentsOf: url), let image = UIImage(data: data) {
+        guard let data = try? Data(contentsOf: url) else {
+            Toasts.shared.error("That file couldn't be opened", "Try a PDF or an image.")
+            return
+        }
+        // A PDF with a password (how many labs email reports): ask for it, then carry on as with any PDF.
+        if url.pathExtension.lowercased() == "pdf", let locked = PDFDocument(data: data), locked.isLocked {
+            lockedPDF = data
+            password = ""
+            wrongPassword = false
+            askingPassword = true
+            return
+        }
+        if url.pathExtension.lowercased() == "pdf", let document = DocumentStore.openPDF(data), document.pageCount > 0 {
+            usePDF(document)
+        } else if let image = UIImage(data: data) {
             use([image], from: .files)
         } else {
             Toasts.shared.error("That file couldn't be opened", "Try a PDF or an image.")
         }
     }
 
+    /// "Open" on the password alert: unlocks the PDF, or says the password didn't open it and asks again.
+    private func unlockPDF() {
+        let tried = password
+        password = ""
+        guard let data = lockedPDF else { return }
+        if let document = DocumentStore.openPDF(data, password: tried), document.pageCount > 0 {
+            lockedPDF = nil
+            wrongPassword = false
+            usePDF(document)
+        } else {
+            wrongPassword = true
+            // Asked again once this alert has gone (one presented while it leaves wouldn't show).
+            Task {
+                try? await Task.sleep(for: .milliseconds(400))
+                if lockedPDF != nil { askingPassword = true }
+            }
+        }
+    }
+
+    /// "Cancel" on the password alert: nothing is added.
+    private func cancelUnlock() {
+        password = ""
+        lockedPDF = nil
+        wrongPassword = false
+    }
+
+    private func usePDF(_ document: PDFDocument) {
+        withAnimation {
+            pages = []
+            pdf = document
+            source = .files
+            pageIndex = 0
+            message = nil
+        }
+        if document.pageCount > DocumentStore.maxPages {
+            Toasts.shared.warning("Only the first \(DocumentStore.maxPages) pages were added",
+                                  "Add the rest as another \(kind.singular.lowercased()).", id: "pdf-pages")
+        }
+    }
+
     private func save() {
-        guard !pages.isEmpty else { return }
-        let document = MedicalDocument(kind: kind, source: source, pageCount: pages.count)
-        do {
-            document.contentHash = try DocumentStore.save(pages: pages, for: document.fileID)
-        } catch .outOfSpace {
-            Toasts.shared.error("Your iPhone is full", "Free up some space, then save again. The pages are still here.")
-            return
-        } catch {
-            Toasts.shared.error("Couldn't save the pages", "Nothing was lost. Please try again.")
+        guard pageCount > 0, !saving else { return }
+        let document = MedicalDocument(kind: kind, source: source, pageCount: pageCount)
+        guard let pdf else {
+            do {
+                finish(document, hash: try DocumentStore.save(pages: pages, for: document.fileID))
+            } catch {
+                failed(error)
+            }
             return
         }
+        // A PDF's pages are drawn and written one at a time, off the main thread.
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                finish(document, hash: try await DocumentStore.save(pdf: pdf, for: document.fileID))
+            } catch {
+                failed(error)
+            }
+        }
+    }
+
+    private func finish(_ document: MedicalDocument, hash: String) {
+        document.contentHash = hash
         context.insert(document)
         try? context.save()
         onSaved(document)
         Task { await DocumentProcessor.process(document) }
+    }
+
+    private func failed(_ error: any Error) {
+        if (error as? DocumentStore.SaveError) == .outOfSpace {
+            Toasts.shared.error("Your iPhone is full", "Free up some space, then save again. The pages are still here.")
+        } else {
+            Toasts.shared.error("Couldn't save the pages", "Nothing was lost. Please try again.")
+        }
+    }
+}
+
+// MARK: - PDF page
+
+/// A PDF page drawn when it shows (at a size for checking, not for reading), so paging through a long report stays light.
+private struct PDFPagePicture: View {
+    let page: PDFPage
+    @State private var picture: UIImage?
+
+    var body: some View {
+        Group {
+            if let picture {
+                Image(uiImage: picture)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Color.white.opacity(0.6)
+                    .aspectRatio(aspect, contentMode: .fit)
+            }
+        }
+        .task(id: ObjectIdentifier(page)) {
+            picture = DocumentStore.render(page, maxSide: 1100)
+        }
+    }
+
+    private var aspect: CGFloat {
+        let bounds = page.bounds(for: .mediaBox)
+        return bounds.height > 0 ? bounds.width / bounds.height : 0.7
     }
 }
 

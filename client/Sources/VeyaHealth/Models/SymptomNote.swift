@@ -6,6 +6,8 @@ import SwiftUI
 final class SymptomNote {
     /// Its id on the server and on every other device (see SyncEngine).
     var syncID: String = UUID().uuidString
+    /// A newer app's fields from the last pull, kept to send back (SyncRecords › SyncUnknown).
+    var syncUnknown: String = ""
     var text: String
     var styleID: Int
     var fontID: String
@@ -189,7 +191,7 @@ enum NoteDates {
     }
 
     private static func ordinalDay(_ date: Date) -> String {
-        let day = Calendar.current.component(.day, from: date)
+        let day = Day.calendar.component(.day, from: date)
         let formatter = NumberFormatter()
         formatter.numberStyle = .ordinal
         return formatter.string(from: day as NSNumber) ?? "\(day)"

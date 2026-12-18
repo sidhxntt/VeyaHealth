@@ -118,7 +118,7 @@ enum NotificationPrefs {
         center.removePendingNotificationRequests(withIdentifiers: ["cycle.period", "cycle.screening"])
         let person = UserProfile.current
         guard isOn(.cycle), person.womensHealthEnabled else { return }
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let content = UNMutableNotificationContent()
         content.title = "Veya Health"
         content.sound = sound
@@ -128,7 +128,7 @@ enum NotificationPrefs {
                let eve = calendar.date(byAdding: .day, value: -1, to: next),
                let fire = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: eve), fire > .now {
                 content.body = "A gentle reminder for tomorrow. Open the app for details."
-                center.add(UNNotificationRequest(identifier: "cycle.period", content: content, trigger: UNCalendarNotificationTrigger(dateMatching: calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fire), repeats: false)), withCompletionHandler: nil)
+                center.add(UNNotificationRequest(identifier: "cycle.period", content: content, trigger: UNCalendarNotificationTrigger(dateMatching: Day.trigger(fire), repeats: false)), withCompletionHandler: nil)
             }
         }
         if Screening.applying(to: person).contains(where: { $0.due }) {
@@ -159,10 +159,10 @@ enum NotificationPrefs {
             center.add(UNNotificationRequest(identifier: "mens.selfCheck", content: content("Your monthly check is due. Open the app when you have a moment."), trigger: UNCalendarNotificationTrigger(dateMatching: DateComponents(day: 1, hour: 19, minute: 0), repeats: true)), withCompletionHandler: nil)
         }
         let summary = MensCache.summary
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let last = summary.latest?.day ?? .distantPast
         if let due = calendar.date(byAdding: .day, value: 30, to: last), let fire = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: max(due, calendar.date(byAdding: .day, value: 1, to: .now) ?? .now)) {
-            center.add(UNNotificationRequest(identifier: "mens.bp", content: content("Time for a quick reading. Open Veya Health to log it."), trigger: UNCalendarNotificationTrigger(dateMatching: calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fire), repeats: false)), withCompletionHandler: nil)
+            center.add(UNNotificationRequest(identifier: "mens.bp", content: content("Time for a quick reading. Open Veya Health to log it."), trigger: UNCalendarNotificationTrigger(dateMatching: Day.trigger(fire), repeats: false)), withCompletionHandler: nil)
         }
         if MenScreening.applying(to: person).contains(where: { $0.due && $0.screening.id != "men-selfCheck" }) {
             center.add(UNNotificationRequest(identifier: "mens.screening", content: content("Something in Men's Health is due. Open the app when you have a moment."), trigger: UNCalendarNotificationTrigger(dateMatching: DateComponents(hour: 10, minute: 30, weekday: 7), repeats: false)), withCompletionHandler: nil)

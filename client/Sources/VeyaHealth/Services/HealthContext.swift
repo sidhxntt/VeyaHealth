@@ -7,6 +7,10 @@ import Foundation
 /// only a few thousand words at once. See DESIGN.md › Care+ chat.
 @MainActor
 enum HealthContext {
+    /// The line above the findings the Health Profile has already worked out. Both Care+ prompts
+    /// (`CareAdvisor`, the server's `care.SYSTEM`) name it: those findings are explained, never contradicted.
+    static let findingsHeading = "Findings the app has already checked:"
+
     /// A record the answer drew on, shown as a chip under it.
     struct Reference: Identifiable, Hashable, Sendable {
         let source: HealthSource
@@ -33,7 +37,7 @@ enum HealthContext {
         medications: [Medication] = [],
         now: Date = .now
     ) -> Context {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let noteDay = calendar.startOfDay(for: note.createdAt)
         var lines: [String] = []
         var references: [Reference] = []
@@ -102,6 +106,23 @@ enum HealthContext {
             lines += labLines
         }
 
+        // Results in range that bear on this kind of note. A normal thyroid or iron rules something
+        // out, so Care+ is told it was checked rather than left to guess (docs/care-plus.md).
+        var clearLines: [String] = []
+        var newest: Set<String> = []
+        for report in reports where (calendar.dateComponents([.day], from: report.createdAt, to: now).day ?? 0) <= 365 {
+            for value in report.results where !newest.contains(value.key) {
+                newest.insert(value.key)
+                guard value.flag == .normal, !seen.contains(value.key), clearLines.count < 4,
+                      CrossProfile.symptomsFor(test: value.key).contains(note.category) else { continue }
+                clearLines.append("- \(value.test) \(value.display) (range \(value.range), in range) on \(day(report.createdAt))")
+            }
+        }
+        if !clearLines.isEmpty {
+            lines.append("Lab results in range that relate to this note:")
+            lines += clearLines
+        }
+
         // Other symptom notes in the last 30 days.
         let others = notes
             .filter { $0.persistentModelID != note.persistentModelID && abs($0.createdAt.timeIntervalSince(note.createdAt)) < 30 * 86_400 }
@@ -121,8 +142,10 @@ enum HealthContext {
                 || seen.contains { insight.entities.contains("test:\($0)") }
         }.prefix(4)
         if !relevant.isEmpty {
-            lines.append("Links found in the health profile:")
-            for insight in relevant { lines.append("- \(insight.title). \(insight.detail)") }
+            // Straight after the note, so a long profile never loses them off the end: these are
+            // what the Health Profile's cards say, and Care+ explains them rather than re-deriving them.
+            let block = [HealthContext.findingsHeading] + relevant.map { "- \($0.title). \($0.detail)" }
+            lines.insert(contentsOf: block, at: min(1, lines.count))
         }
 
         // Newest and most relevant first, so a long profile loses whole lines off the
@@ -142,7 +165,7 @@ enum HealthContext {
         medications: [Medication] = [],
         now: Date = .now
     ) -> Context {
-        let calendar = Calendar.current
+        let calendar = Day.calendar
         let today = calendar.startOfDay(for: now)
         func day(_ date: Date) -> String { date.formatted(.dateTime.day().month(.abbreviated).year()) }
         func number(_ value: Double) -> String {
@@ -150,7 +173,10 @@ enum HealthContext {
         }
         func mean(_ values: [Double]) -> Double { values.reduce(0, +) / Double(max(values.count, 1)) }
 
-        var lines = ["Insight (\(topic.source.title)): \(topic.title). \(topic.summary)"]
+        // A magazine story is named only: its text goes to Care+ on its own, quoted as data (`CareAdvisor.Subject.story`).
+        var lines = [topic.isMagazine
+            ? "Asking about a story in this week's Health Edit, Veya's health magazine: \(topic.title)."
+            : "Insight (\(topic.source.title)): \(topic.title). \(topic.summary)"]
         // Who they are, from Edit profile.
         if let about = UserProfile.current.careText { lines.append(about) }
         var references: [Reference] = []
@@ -207,10 +233,11 @@ enum HealthContext {
 
         // The strongest links the profile found.
         let profile = CrossProfile.build(notes: notes, documents: documents, now: now)
-        let links = profile.insights.filter { $0.effect != .neutral }.prefix(4)
+        let links = profile.insights.filter { $0.effect != .neutral || $0.reconciled }.prefix(5)
         if !links.isEmpty {
-            lines.append("Links found in the health profile:")
-            lines += links.map { "- \($0.title). \($0.detail)" }
+            // Straight after the first line, so a long profile never loses them off the end.
+            let block = [HealthContext.findingsHeading] + links.map { "- \($0.title). \($0.detail)" }
+            lines.insert(contentsOf: block, at: min(1, lines.count))
         }
 
         return Context(text: CareSafety.trimProfile(lines.joined(separator: "\n"), limit: 3_400), references: references)

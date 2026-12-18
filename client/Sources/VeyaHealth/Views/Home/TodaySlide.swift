@@ -3,10 +3,16 @@ import SwiftUI
 /// Today's to-dos as the lines of Home's glass slide (DESIGN.md › Home › Today on the glass slide):
 /// one short line and the thing's own symbol each.
 extension TodayItem {
+    /// More than an hour past its time: it's late, not still to come ("Take … at 9:00 AM" at 11 PM, 18 Dec).
+    private static func isLate(_ minute: Int) -> Bool {
+        let parts = VeyaHealth.Day.calendar.dateComponents([.hour, .minute], from: .now)
+        return (parts.hour ?? 0) * 60 + (parts.minute ?? 0) > minute + 60
+    }
+
     var slide: GlassSlide.Slide {
         switch kind {
         case let .dose(medication, minute):
-            .init(id: id, symbol: medication.form.symbol, line: "Take \(medication.name) at \(MedicationText.time(minute))")
+            .init(id: id, symbol: medication.form.symbol, line: Self.isLate(minute) ? "\(medication.name) is late · was due \(MedicationText.time(minute))" : "Take \(medication.name) at \(MedicationText.time(minute))")
         case let .workout(_, session):
             .init(id: id, symbol: session.kind.symbol, line: "\(session.title) · \(session.minutes) min")
         case let .challenge(challenge):

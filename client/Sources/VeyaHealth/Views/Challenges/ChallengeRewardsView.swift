@@ -70,7 +70,7 @@ struct ChallengeRewardsView: View {
         .foregroundStyle((photoTheme?.cream ?? Theme.ink))
         .skyBackground(.challenges)
         .toolbar(.hidden, for: .navigationBar)
-        .preferredColorScheme(photoTheme == nil ? .light : .dark)
+        .preferredColorScheme(photoTheme?.scheme ?? .light)
         .alert(
             confirming.map { "Use \($0.name)?" } ?? "",
             isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),

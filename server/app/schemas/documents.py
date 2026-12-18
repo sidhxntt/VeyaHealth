@@ -12,6 +12,15 @@ class LabResult(BaseModel):
     high: float | None = None
 
 
+class LabFinding(BaseModel):
+    """A result that isn't a number ("Non reactive", "Negative", "Pale yellow"), with what's expected when the
+    report says ("Non reactive"). Kept apart from `results`, which are numbers for trends."""
+
+    test: str = Field(max_length=120)
+    result: str = Field(max_length=60)
+    expected: str | None = Field(default=None, max_length=60)
+
+
 class PrescribedItem(BaseModel):
     name: str = Field(max_length=120)
     strength: str | None = Field(default=None, max_length=60)
@@ -19,6 +28,10 @@ class PrescribedItem(BaseModel):
     frequency: str | None = Field(default=None, max_length=120)
     duration_days: int | None = None
     instructions: str | None = Field(default=None, max_length=240)
+    # Part of it was hard to read (handwriting): the app asks the person to check it against the paper.
+    unsure: bool = False
+    # What couldn't be read clearly ("the strength"), when `unsure`.
+    unclear: str | None = Field(default=None, max_length=120)
 
 
 class Extracted(BaseModel):
@@ -29,8 +42,9 @@ class Extracted(BaseModel):
     date: dt.date | None = None
     category: str = "general"
     results: list[LabResult] = Field(default_factory=list)
+    findings: list[LabFinding] = Field(default_factory=list)
     items: list[PrescribedItem] = Field(default_factory=list)
-    method: str = Field(default="rules", description="model or rules")
+    method: str = Field(default="rules", description="model (text), vision (the pages' pictures) or rules")
     # What wasn't read, said plainly ("Only the first 10 of 14 pages were read."), so nothing is cut off silently.
     notes: list[str] = Field(default_factory=list)
     # The same file was added before: the app's id for that document (its `group_id`, or its `client_id`).

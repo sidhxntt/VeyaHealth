@@ -5,6 +5,7 @@ S3_ENDPOINT unset). Without it (the tests), to the local disk under STORAGE_DIR.
 """
 
 import asyncio
+import logging
 import uuid
 from functools import lru_cache
 from pathlib import Path
@@ -12,10 +13,11 @@ from typing import Any
 
 import boto3
 from botocore.config import Config
-from botocore.exceptions import ClientError
 
 from app.config import get_settings
 from app.security.crypto import decrypt_bytes, encrypt_bytes
+
+log = logging.getLogger(__name__)
 
 
 def new_key(user_id: uuid.UUID, document_id: uuid.UUID) -> str:
@@ -75,14 +77,18 @@ async def load(key: str) -> bytes:
 
 
 async def delete(key: str) -> None:
+    """Removes a file. Never raises: the row it belonged to is already gone by the time this runs (deleting a
+    document, or an account), so storage that can't be reached must not turn that into an error. A file left behind
+    is logged (the key holds ids only)."""
     settings = get_settings()
-    if settings.uses_s3:
-        try:
+    try:
+        if settings.uses_s3:
             await asyncio.to_thread(_s3().delete_object, Bucket=settings.s3_bucket, Key=key)
-        except ClientError:
-            pass
-        return
-    await asyncio.to_thread(_path(key).unlink, True)
+        else:
+            await asyncio.to_thread(_path(key).unlink, True)
+    except Exception as error:
+        # On S3 deleting a missing key succeeds, so a ClientError here is a real failure (access denied, say).
+        log.error("couldn't delete stored file %s (%s): it's left behind", key, type(error).__name__)
 
 
 async def ready() -> bool:
